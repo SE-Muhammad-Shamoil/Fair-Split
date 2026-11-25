@@ -15,7 +15,7 @@ private fun DocumentSnapshot.longMap(k: String): Map<String, Long> =
     (get(k) as? Map<String, Any?>)?.mapNotNull { (key, v) -> (v as? Number)?.let { key to it.toLong() } }?.toMap()
         ?: emptyMap()
 
-fun DocumentSnapshot.toUser() = UserProfile(id, str("name"), str("email"), getString("flatId"))
+fun DocumentSnapshot.toUser() = UserProfile(id, str("name"), str("email"), getString("flatId"), long("plannedIncome"))
 
 fun DocumentSnapshot.toFlat() = Flat(
     id = id,
@@ -62,9 +62,12 @@ fun DocumentSnapshot.toExpense() = Expense(
     kind = str("kind").ifEmpty { ExpenseKind.EXPENSE },
     entryType = str("entryType").ifEmpty { EntryType.EXPENSE },
     account = str("account"),
+    advanceId = str("advanceId"),
 )
 
-fun Expense.toMap() = mapOf(
+fun Expense.toMap(): Map<String, Any> = baseMap() + (if (advanceId.isNotEmpty()) mapOf("advanceId" to advanceId) else emptyMap())
+
+private fun Expense.baseMap() = mapOf<String, Any>(
     "title" to title, "amount" to amount, "category" to category, "date" to date, "note" to note,
     "payers" to payers, "shares" to shares, "splitType" to splitType, "attachments" to attachments,
     "createdBy" to createdBy, "createdAt" to createdAt, "kind" to kind,

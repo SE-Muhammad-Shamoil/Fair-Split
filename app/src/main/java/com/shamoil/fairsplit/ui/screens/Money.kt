@@ -200,7 +200,7 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                         }
                     }
                     LedgerKind.MINE -> {
-                        val thisMonth = personal.expenses.filter { it.date >= monthStart() }
+                        val thisMonth = personal.expenses.filter { it.date >= monthStart() && it.entryType != com.shamoil.fairsplit.data.EntryType.INCOME }
                         item {
                             AppCard(Modifier.appear(0), onClick = { nav.ledger(LedgerRef.Personal(me)) }) {
                                 Caption("Spent this month")

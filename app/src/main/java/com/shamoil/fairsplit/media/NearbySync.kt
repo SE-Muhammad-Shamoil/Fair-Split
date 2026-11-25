@@ -66,6 +66,15 @@ class NearbySync(
     private val incoming = mutableMapOf<Long, String>()        // payloadId -> mediaId
     private val incomingFiles = mutableMapOf<Long, Payload>()
 
+    companion object {
+        /** Largest file accepted from another phone. */
+        const val MAX_FILE_BYTES = 20L * 1024 * 1024
+        /** Largest id list accepted in one HAVE/WANT message. */
+        const val MAX_IDS = 500
+        /** Largest control message accepted. */
+        const val MAX_MESSAGE_BYTES = 64 * 1024
+    }
+
     private val _status = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = _status
 
@@ -142,7 +151,10 @@ class NearbySync(
     private val payloads = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             when (payload.type) {
-                Payload.Type.BYTES -> payload.asBytes()?.let { handle(endpointId, JSONObject(String(it))) }
+                Payload.Type.BYTES -> payload.asBytes()?.let { bytes ->
+                    if (bytes.size > MAX_MESSAGE_BYTES) return
+                    try { handle(endpointId, JSONObject(String(bytes))) } catch (e: Exception) { Log.d(tag, "bad message", e) }
+                }
                 Payload.Type.FILE -> incomingFiles[payload.id] = payload
                 else -> Unit
             }
@@ -191,21 +203,32 @@ class NearbySync(
             }
             "file" -> {
                 if (ep !in trusted) return
-                incoming[msg.optLong("pid")] = msg.optString("mid")
+                val mid = msg.optString("mid")
+                val meta = metas[mid]
+                // Only accept files we asked for, that we're allowed to see, within the size limit.
+                if (meta == null || myUid !in meta.audience || local.has(mid) || meta.size > MAX_FILE_BYTES) return
+                if (incoming.size > 50) return
+                incoming[msg.optLong("pid")] = mid
                 _status.value = _status.value.copy(receiving = incoming.size)
             }
         }
     }
 
+    /**
+     * Phones prove they belong to the home, not which person they are. So only media meant for the
+     * whole home is offered to other phones; personal and 1-on-1 attachments stay put.
+     */
+    private fun wholeHome(m: MediaMeta?) = m != null && members.isNotEmpty() && m.audience.containsAll(members)
+
     private fun sendHave(ep: String) {
         val peer = peerUid[ep] ?: return
-        val ids = local.available.value.filter { metas[it]?.audience?.contains(peer) == true }
+        val ids = local.available.value.filter { wholeHome(metas[it]) && metas[it]?.audience?.contains(peer) == true }
         send(ep, JSONObject().put("t", "have").put("ids", JSONArray(ids)))
     }
 
     private fun sendFile(ep: String, peer: String, id: String) {
         val meta = metas[id] ?: return
-        if (peer !in meta.audience) return
+        if (peer !in meta.audience || !wholeHome(meta)) return
         val f = local.file(id) ?: return
         val payload = Payload.fromFile(f)
         send(ep, JSONObject().put("t", "file").put("pid", payload.id).put("mid", id))
@@ -226,7 +249,9 @@ class NearbySync(
                 val jf: File = pf.asJavaFile() ?: return
                 jf.copyTo(tmp, overwrite = true); jf.delete()
             }
-            val ok = local.put(mediaId, meta?.kind ?: "PHOTO", tmp, meta?.sha256)
+            if (meta == null || tmp.length() > MAX_FILE_BYTES || tmp.length() != meta.size && meta.size > 0) { tmp.delete(); return }
+            if (!looksValid(meta.kind, tmp)) { tmp.delete(); return }
+            val ok = local.put(mediaId, meta.kind, tmp, meta.sha256)
             if (ok) {
                 onReceived(mediaId)
                 _status.value = _status.value.copy(lastReceivedAt = System.currentTimeMillis())
@@ -238,6 +263,18 @@ class NearbySync(
             _status.value = _status.value.copy(receiving = incoming.size)
         }
     }
+
+    /** Content check on received files: photos must decode with sane size, voice must be MP4 audio. */
+    private fun looksValid(kind: String, f: File): Boolean = try {
+        if (kind == "VOICE") {
+            val head = ByteArray(12); f.inputStream().use { it.read(head) }
+            String(head, 4, 4, Charsets.US_ASCII) == "ftyp"
+        } else {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+            o.outWidth in 1..4096 && o.outHeight in 1..4096
+        }
+    } catch (e: Exception) { false }
 
     private fun publishPeers() {
         _status.value = _status.value.copy(peers = trusted.mapNotNull { peerUid[it] })
@@ -254,5 +291,5 @@ class NearbySync(
     }
 
     private fun JSONArray?.toList(): List<String> =
-        if (this == null) emptyList() else (0 until length()).map { getString(it) }
+        if (this == null) emptyList() else (0 until minOf(length(), MAX_IDS)).map { getString(it) }.filter { it.length <= 40 }
 }

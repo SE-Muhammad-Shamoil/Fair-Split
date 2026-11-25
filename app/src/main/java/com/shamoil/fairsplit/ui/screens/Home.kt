@@ -6,6 +6,7 @@ import com.shamoil.fairsplit.ui.components.appear
 import com.shamoil.fairsplit.ui.components.colors
 import com.shamoil.fairsplit.ui.components.LedgerKind
 import com.shamoil.fairsplit.ui.components.HeroCard
+import com.shamoil.fairsplit.ui.components.ShareBar
 import com.shamoil.fairsplit.ui.components.FloatingTitle
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -64,6 +65,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     val groupLedgers by vm.groupLedgers.collectAsState()
     val pairLedgers by vm.pairLedgers.collectAsState()
     val personal by vm.personal.collectAsState()
+    val budgets by vm.budgets.collectAsState()
     val myGroups by vm.myGroups.collectAsState()
     val boards by vm.dutyBoards.collectAsState()
     val activity by vm.activity.collectAsState()
@@ -80,7 +82,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     val mainGroup = myGroups.firstOrNull { it.allMembers && !it.archived } ?: myGroups.firstOrNull { !it.archived }
     val groupsNet = groupLedgers.values.sumOf { it.net[me] ?: 0L }
     val pairsNet = pairLedgers.values.sumOf { it.net[me] ?: 0L }
-    val mineMonth = personal.expenses.filter { it.date >= monthStart() }.sumOf { it.amount }
+    val mineMonth = personal.expenses.filter { it.date >= monthStart() && it.entryType != com.shamoil.fairsplit.data.EntryType.INCOME }.sumOf { it.amount }
     fun openMoney(k: LedgerKind) { vm.moneyTab.value = k; nav.go(Routes.MONEY) }
 
     LazyColumn(
@@ -91,7 +93,9 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
         item {
             Column(Modifier.appear(0)) {
                 Caption(f.name)
-                Text("Salam, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                val hello = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+                Text("$hello, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
                 Caption("Here's your home today", style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -120,7 +124,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
             Row(Modifier.appear(2), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 KindTile(LedgerKind.GROUP, groupsNet, Modifier.weight(1f)) { openMoney(LedgerKind.GROUP) }
                 KindTile(LedgerKind.PAIR, pairsNet, Modifier.weight(1f)) { openMoney(LedgerKind.PAIR) }
-                KindTile(LedgerKind.MINE, mineMonth, Modifier.weight(1f), signed = false) { openMoney(LedgerKind.MINE) }
+                KindTile(LedgerKind.MINE, mineMonth, Modifier.weight(1f), signed = false) { nav.ledger(LedgerRef.Personal(me)) }
             }
         }
 
@@ -132,6 +136,44 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 ) { IconText(Icons.Filled.Add, "Add expense") }
                 FilledTonalButton(onClick = { nav.addExpense(LedgerRef.Personal(me)) }, modifier = Modifier.weight(1f)) {
                     IconText(Icons.Filled.Add, "Add personal")
+                }
+            }
+        }
+
+        item {
+            // Your month at a glance: personal money left and how the budget is holding up.
+            val (from, until) = monthStart() to Long.MAX_VALUE
+            val sum = com.shamoil.fairsplit.domain.Finance.summary(personal.expenses, from, until)
+            val lines = com.shamoil.fairsplit.domain.Finance.budgetLines(budgets, personal.expenses, from, until)
+            val allotted = lines.sumOf { it.limit }
+            val used = lines.sumOf { minOf(it.spent, it.limit) }
+            val (bg, fg) = LedgerKind.MINE.colors()
+            AppCard(Modifier.appear(4), container = bg, onClick = { nav.ledger(LedgerRef.Personal(me)) }) {
+                Row2({ IconText(Icons.Filled.Lock, "Your month", color = fg, style = MaterialTheme.typography.titleSmall) }, {
+                    Caption(if (sum.income > 0) "${(sum.savingsRate * 100).toInt()}% kept" else "", color = fg)
+                })
+                VSpace(Space.sm)
+                Row2({
+                    Column {
+                        Caption("Left", color = fg)
+                        MoneyText(sum.left, signed = true, style = MaterialTheme.typography.titleLarge, plainColor = fg, animate = true)
+                    }
+                }, {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Caption("Spent", color = fg)
+                        MoneyText(sum.spent, style = MaterialTheme.typography.titleMedium, plainColor = fg, animate = true)
+                    }
+                })
+                if (allotted > 0) {
+                    VSpace(Space.sm)
+                    ShareBar(used.toFloat() / allotted, color = if (lines.any { it.over }) LocalStatus.current.negative else fg)
+                    Caption(
+                        if (lines.any { it.over }) "Over budget in ${lines.filter { it.over }.joinToString { it.category }}"
+                        else "${Money.format(allotted - used)} of your budget left",
+                        color = fg,
+                    )
+                } else {
+                    Caption("Add income and plan a budget to see what you can spend.", color = fg)
                 }
             }
         }

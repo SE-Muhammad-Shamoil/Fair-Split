@@ -15,6 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.shamoil.fairsplit.auth.GoogleSignIn
 import com.shamoil.fairsplit.ui.AppViewModel
+import com.shamoil.fairsplit.domain.Validate
 import com.shamoil.fairsplit.ui.Session
 import com.shamoil.fairsplit.ui.components.AppCard
 import com.shamoil.fairsplit.ui.components.SoftField
@@ -75,7 +78,7 @@ fun SignInScreen() {
 
 @Composable
 fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
-    var name by rememberSaveable { mutableStateOf(session.name) }
+    var name by rememberSaveable { mutableStateOf(Validate.clean(session.name).take(40)) }
     var flatName by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -105,10 +108,10 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
             Button(
                 onClick = {
                     error = null
-                    if (name.isBlank()) { error = "Enter your name"; return@Button }
+                    Validate.name(name)?.let { error = it; return@Button }
                     if (code.length != 6) { error = "The code has 6 characters"; return@Button }
                     busy = true
-                    vm.joinFlat(name.trim(), code) { error = it; busy = false }
+                    vm.joinFlat(Validate.clean(name), code) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
             ) { Text("Join home") }
@@ -125,15 +128,36 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
             FilledTonalButton(
                 onClick = {
                     error = null
-                    if (name.isBlank()) { error = "Enter your name"; return@FilledTonalButton }
-                    if (flatName.isBlank()) { error = "Enter a home name"; return@FilledTonalButton }
+                    Validate.name(name)?.let { error = it; return@FilledTonalButton }
+                    Validate.name(flatName, "home name")?.let { error = it; return@FilledTonalButton }
                     busy = true
-                    vm.createFlat(name.trim(), flatName.trim()) { error = it; busy = false }
+                    vm.createFlat(Validate.clean(name), Validate.clean(flatName)) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
             ) { Text("Create home") }
             Caption("You'll be the admin and get an invite code to share.")
         }
         ErrorText(error)
+        VSpace(Space.xl)
+        val activity = LocalContext.current as Activity
+        val scope = rememberCoroutineScope()
+        var confirmDelete by remember { mutableStateOf(false) }
+        TextButton(onClick = { scope.launch { GoogleSignIn.signOut(activity) } }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+        TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Delete my account", color = MaterialTheme.colorScheme.error)
+        }
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete your account?") },
+                text = { Text("This permanently deletes your personal ledger, budgets, goals, accounts and sign-in. It can't be undone.") },
+                confirmButton = {
+                    TextButton(onClick = { confirmDelete = false; vm.deleteAccount { scope.launch { GoogleSignIn.signOut(activity) } } }) {
+                        Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            )
+        }
     }
 }

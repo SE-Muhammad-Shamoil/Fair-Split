@@ -41,7 +41,7 @@ object Validate {
         return when {
             t.isEmpty() -> "Enter a $what"
             t.length > max -> "Keep the $what under $max characters"
-            t.any { it == '<' || it == '>' } -> "The $what can't contain < or >"
+            t.any { it == '<' || it == '>' || it == '/' } -> "The $what can't contain <, > or /"
             else -> null
         }
     }

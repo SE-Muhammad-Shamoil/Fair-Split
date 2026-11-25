@@ -42,6 +42,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -74,6 +76,8 @@ import com.shamoil.fairsplit.ui.screens.SettingsScreen
 import com.shamoil.fairsplit.ui.screens.SettleScreen
 import com.shamoil.fairsplit.ui.screens.SignInScreen
 import com.shamoil.fairsplit.ui.screens.DutiesScreen
+import com.shamoil.fairsplit.ui.screens.PersonalScreen
+import com.shamoil.fairsplit.ui.screens.AddPersonalScreen
 import com.shamoil.fairsplit.ui.screens.WalkthroughScreen
 import com.shamoil.fairsplit.ui.screens.refOf
 import com.shamoil.fairsplit.ui.theme.FairSplitTheme
@@ -242,7 +246,13 @@ private fun MainNav(vm: AppViewModel) {
                                 NavigationBarItem(
                                     selected = current == route,
                                     onClick = { nav.go(route) },
-                                    icon = { Icon(icon, null) },
+                                    icon = {
+                                        // The selected tab's icon pops a little when you switch to it.
+                                        val scale by androidx.compose.animation.core.animateFloatAsState(
+                                            if (current == route) 1.15f else 1f, Motion.bouncy, label = "tabIcon",
+                                        )
+                                        Icon(icon, null, Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+                                    },
                                     label = { Text(label) },
                                 )
                             }
@@ -286,5 +296,9 @@ private fun MainNav(vm: AppViewModel) {
         }
         composable(Routes.BUYOUT) { e -> BuyoutScreen(vm, e.arguments?.getString("groupId")!!, nav, snackbar) }
         composable(Routes.EXCUSE) { ExcuseScreen(vm, nav, snackbar) }
+        composable(Routes.PERSONAL) { PersonalScreen(vm, nav, snackbar) }
+        composable(Routes.ADD_PERSONAL, arguments = listOf(navArgument("edit") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
+            AddPersonalScreen(vm, e.arguments?.getString("edit"), nav, snackbar)
+        }
     }
 }

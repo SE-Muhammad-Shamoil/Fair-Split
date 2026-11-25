@@ -1,23 +1,31 @@
-# Hamara Khata
+# FairSplit
 
-An Android app for a shared flat: splitting expenses (like Splitwise, with insights) and a fair,
-on-demand water duty rota.
+An Android app for people who share a home, a trip or a life: split expenses Splitwise-style,
+share chores fairly, and run your own budget, all in one place.
 
-- **Expenses:** groups you create, 1-on-1 ledgers between any two flatmates, and a private
-  personal ledger. Equal, exact, percentage, shares and itemised splits; several payers;
-  fewest-transfer settle-up; payments the receiver confirms.
-- **Water duty:** anyone taps *Water needed*. The two available people with the highest backlog
-  are asked. *Not available now* swaps in the next person. Backlog = fair share − duties done.
-  Being away still builds backlog; an approved excuse doesn't. No penalties.
-- **Buy-out:** in groups where it's switched on, pay in advance for N slots. Your slot is offered as
-  paid cover; whoever does it is paid from the duty fund and you get the credit. Unused slots carry
-  forward.
-- **Photos and voice notes** stay on phones and copy phone-to-phone over Bluetooth / Wi-Fi
-  (Nearby Connections) when flatmates are near each other with the app open. Only a tiny blurred
-  preview goes to the cloud.
-- **Updates** are self-hosted on GitHub Releases: the app shows an Update popup when a newer version is published.
+- **Shared money:**
+  - groups and 1-on-1 ledgers
+  - equal, exact, %, shares and itemised splits, with several payers
+  - "you lent / you borrowed" on every expense
+  - simplify debts (or show every pairwise debt)
+  - Remind and Settle, with payments the receiver confirms
+  - search, category filters, custom categories, currency per home
+- **Personal finance (private):**
+  - spending and income, accounts with balances, categories
+  - a monthly budget split (by amount or %, or start from 50/30/20)
+  - spending against each budget, savings goals, CSV export
+- **Duties:**
+  - any chores you set up, each with its own fair rotation and people per turn
+  - **Mark done** and pick who did it
+  - away vs approved excuses
+  - optional paid buy-out from a duty fund
+- **Everything else:**
+  - a calculator in every amount field
+  - profile pictures (copied from your Google account by default)
+  - photos and voice notes that stay on phones and sync phone to phone
+  - animated splash, walkthrough, self-hosted updates with an in-app popup
 
-Everything runs on Firebase's free Spark plan. No card, no Blaze.
+Built with Kotlin and Jetpack Compose, on Firebase Auth and Firestore's free Spark plan.
 
 ## Project
 
@@ -121,6 +129,28 @@ For every finished duty, 2 slots of fair share are split between the members who
 were not on an approved excuse at that moment. Credits go to whoever did the work. A paid cover
 credits the buyer and posts a ledger entry (the fund holder owes the person who covered). A duty
 done alone counts as 1 slot by default (admin can set 2).
+
+## Security
+
+- **Rules (`firestore.rules`):** deny by default; membership on every path. Schema validation on
+  every write covers types, ranges, lengths and list sizes. There are ownership checks, and only
+  the receiver can confirm a payment. Duty covers are bound to a real advance in the same batch,
+  and excuse votes can only add or remove your own vote.
+- **Input:**
+  - Control and bidi-override characters are stripped and lengths are capped.
+  - CSV export is formula-safe.
+  - Invite codes are format-checked before being used in a path.
+  - The calculator is a hand-written parser, never `eval`.
+- **Images:**
+  - Size is capped and dimensions are checked before any decode (decompression-bomb guard).
+  - Photos are re-encoded from pixels (no EXIF, no payloads).
+  - Stored avatars and previews are bounds-checked again on display.
+- **Phone-to-phone sync:** an HMAC handshake on a home secret, rotated when someone is removed.
+  Only whole-home media is shared, with a 20 MB cap, a sha256 check and content checks.
+- **Updates:** https from GitHub hosts only, a sha256 is required, and downloads are capped at
+  80 MB. Android's same-signing-key check is the final guard.
+- **Throttling:** a client-side double-submit guard and a per-action rate limit. Firestore listeners
+  stop when idle and re-attach with backoff.
 
 ## Known limits
 

@@ -27,6 +27,13 @@ import com.shamoil.fairsplit.data.DutyLog
 import com.shamoil.fairsplit.data.CURRENCIES
 import com.shamoil.fairsplit.data.Category
 import com.shamoil.fairsplit.data.DEFAULT_CATEGORIES
+import com.shamoil.fairsplit.data.DEFAULT_INCOME_CATEGORIES
+import com.shamoil.fairsplit.data.DEFAULT_ACCOUNTS
+import com.shamoil.fairsplit.data.EntryType
+import com.shamoil.fairsplit.data.Budget
+import com.shamoil.fairsplit.data.Goal
+import com.shamoil.fairsplit.data.Account
+import com.shamoil.fairsplit.domain.Validate
 import com.shamoil.fairsplit.domain.Money
 import com.shamoil.fairsplit.media.ImageSanitizer
 import kotlinx.coroutines.tasks.await
@@ -183,7 +190,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val flatId: StateFlow<String?> = profile.map { it?.flatId }.distinctUntilChanged().state(null)
 
-    val flat: StateFlow<Flat?> = flatId.flatMapLatest { if (it == null) flowOf(null) else repo.flat(it) }.state(null)
+    private val flatState: StateFlow<Pair<Flat?, Boolean>> =
+        flatId.flatMapLatest { if (it == null) flowOf(null to false) else repo.flatWatch(it) }.state(null to false)
+    val flat: StateFlow<Flat?> = flatState.map { it.first }.state(null)
+
+    init {
+        // Removed from the home (or it's gone): forget it so the join/create screen shows instead
+        // of an endless loading spinner.
+        viewModelScope.launch {
+            flatState.collect { (_, denied) ->
+                val u = uid.value
+                if (denied && u != null) try { repo.clearMyFlat(u) } catch (_: Exception) {}
+            }
+        }
+    }
 
     private var profileLoaded = false
     val session: StateFlow<Session> = combine(authUser, profile, flat) { user, p, f ->
@@ -283,11 +303,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ledgerCache = mutableMapOf<String, StateFlow<LedgerData>>()
 
-    /** Live data for one ledger, shared by every screen that shows it. */
+    /**
+     * Live data for one ledger, shared by every screen that shows it. The listener stops 5 s after
+     * nothing is watching, so ledgers you've closed don't keep reading from the database.
+     */
     fun ledger(ref: LedgerRef): StateFlow<LedgerData> =
-        ledgerCache.getOrPut(ref.basePath) { ledgerFlow(ref).state(LedgerData()) }
+        ledgerCache.getOrPut(ref.basePath) {
+            ledgerFlow(ref).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LedgerData())
+        }
 
-    val groupLedgers: StateFlow<Map<String, LedgerData>> = combine(myGroups, flatId) { g, f -> g to f }
+    val groupLedgers: StateFlow<Map<String, LedgerData>> = combine(myGroups.map { l -> l.filter { !it.archived } }, flatId) { g, f -> g to f }
         .flatMapLatest { (gs, f) ->
             if (f == null || gs.isEmpty()) flowOf(emptyMap())
             else combine(gs.map { g -> ledger(LedgerRef.Group(f, g.id)).map { g.id to it } }) { it.toMap() }
@@ -301,6 +326,129 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val personal: StateFlow<LedgerData> =
         uid.flatMapLatest { if (it == null) flowOf(LedgerData()) else ledger(LedgerRef.Personal(it)) }.state(LedgerData())
+
+    // ---------- personal finance ----------
+
+    private fun <T> perUser(empty: T, f: (String) -> Flow<T>): StateFlow<T> =
+        uid.flatMapLatest { if (it == null) flowOf(empty) else f(it) }.state(empty)
+
+    private val personalCustom: StateFlow<List<Category>> = perUser(emptyList()) { repo.categories(null, it) }
+    val personalExpenseCategories: StateFlow<List<Category>> = personalCustom.map { c ->
+        DEFAULT_CATEGORIES + listOf(Category("", "Savings", "savings", 1)) +
+            c.filter { it.kind == EntryType.EXPENSE && DEFAULT_CATEGORIES.none { d -> d.name.equals(it.name, true) } }
+    }.state(DEFAULT_CATEGORIES)
+    val personalIncomeCategories: StateFlow<List<Category>> = personalCustom.map { c ->
+        DEFAULT_INCOME_CATEGORIES + c.filter { it.kind == EntryType.INCOME && DEFAULT_INCOME_CATEGORIES.none { d -> d.name.equals(it.name, true) } }
+    }.state(DEFAULT_INCOME_CATEGORIES)
+    val budgets: StateFlow<List<Budget>> = perUser(emptyList()) { repo.budgets(it) }
+    val goals: StateFlow<List<Goal>> = perUser(emptyList()) { repo.goals(it) }.let { s -> s.map { l -> l.sortedBy { it.createdAt } }.state(emptyList()) }
+    val accounts: StateFlow<List<Account>> = perUser(emptyList()) { repo.accounts(it) }.let { s -> s.map { l -> l.sortedBy { it.createdAt } }.state(emptyList()) }
+    val plannedIncome: StateFlow<Long> = profile.map { it?.plannedIncome ?: 0L }.state(0L)
+
+    /** Account names to pick from: the user's own, or sensible defaults until they add some. */
+    fun accountNames(): List<String> = accounts.value.map { it.name }.ifEmpty { DEFAULT_ACCOUNTS.map { it.first } }
+
+    fun savePersonal(e: Expense, drafts: List<Draft>, onDone: () -> Unit) {
+        val u = uid.value ?: return
+        val f = flatId.value
+        if (!rateLimit("personal-save", 800)) return
+        launchAction("Saved") {
+            val ids = if (f != null && drafts.isNotEmpty()) publishDrafts(session.value as Session.Ready, drafts, listOf(u)) else emptyList()
+            repo.saveExpense(LedgerRef.Personal(u), e.copy(attachments = e.attachments + ids))
+            onDone()
+        }
+    }
+
+    fun savePersonalCategory(c: Category, onDone: () -> Unit = {}) {
+        val u = uid.value ?: return
+        launchAction("Category saved") { repo.saveCategory(null, u, c); onDone() }
+    }
+
+    fun deletePersonalCategory(c: Category) {
+        val u = uid.value ?: return
+        launchAction("Category removed") { repo.deleteCategory(null, u, c.id) }
+    }
+
+    /** Saves the budget split: planned income plus a monthly limit per category (0 removes it). */
+    fun saveBudgetPlan(income: Long, limits: Map<String, Long>, onDone: () -> Unit = {}) {
+        val u = uid.value ?: return
+        val existing = budgets.value.map { it.category }.toSet()
+        launchAction("Budget saved") {
+            repo.setPlannedIncome(u, income)
+            limits.forEach { (cat, limit) ->
+                if (limit > 0) repo.saveBudget(u, Budget(cat, limit)) else if (cat in existing) repo.deleteBudget(u, cat)
+            }
+            onDone()
+        }
+    }
+
+    fun saveGoal(g: Goal, onDone: () -> Unit = {}) {
+        val u = uid.value ?: return
+        launchAction(if (g.id.isEmpty()) "Goal added" else "Goal saved") { repo.saveGoal(u, g); onDone() }
+    }
+
+    fun deleteGoal(g: Goal) {
+        val u = uid.value ?: return
+        launchAction("Goal removed") { repo.deleteGoal(u, g.id) }
+    }
+
+    /** Puts money towards a goal. Also records it as "Savings" spending so budgets stay honest. */
+    fun addToGoal(g: Goal, amount: Long, account: String) {
+        val u = uid.value ?: return
+        launchAction("Added ${Money.format(amount)} to ${g.name}") {
+            repo.saveGoal(u, g.copy(saved = g.saved + amount))
+            val ref = LedgerRef.Personal(u)
+            repo.saveExpense(
+                ref, Expense(
+                    repo.newExpenseId(ref), "Saved for ${g.name}", amount, "Savings", System.currentTimeMillis(), "",
+                    mapOf(u to amount), mapOf(u to amount), "PERSONAL", emptyList(), u, System.currentTimeMillis(),
+                    entryType = EntryType.EXPENSE, account = account,
+                )
+            )
+        }
+    }
+
+    fun saveAccount(a: Account, onDone: () -> Unit = {}) {
+        val u = uid.value ?: return
+        launchAction(if (a.id.isEmpty()) "Account added" else "Account saved") { repo.saveAccount(u, a); onDone() }
+    }
+
+    fun deleteAccount(a: Account) {
+        val u = uid.value ?: return
+        launchAction("Account removed") { repo.deleteAccount(u, a.id) }
+    }
+
+    /** Writes personal entries to a CSV file and opens the share sheet. Cells are formula-safe. */
+    fun exportPersonalCsv(context: Context) {
+        val rows = personal.value.expenses.sortedBy { it.date }
+        if (rows.isEmpty()) { say("Nothing to export yet"); return }
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                    val f = File(dir, "fairsplit-personal.csv")
+                    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    f.bufferedWriter().use { w ->
+                        w.write("Date,Type,Title,Category,Account,Amount,Note\n")
+                        rows.forEach { e ->
+                            w.write(listOf(
+                                day.format(java.util.Date(e.date)), e.entryType.lowercase(), e.title, e.category, e.account,
+                                Money.toInput(e.amount), e.note,
+                            ).joinToString(",") { Validate.csvCell(it) })
+                            w.write("\n")
+                        }
+                    }
+                    f
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                context.startActivity(android.content.Intent.createChooser(
+                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/csv")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    "Export personal ledger",
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { say("Couldn't export: ${e.message}") }
+        }
+    }
 
     /** My net across every shared ledger: positive = I'm owed. */
     val myNet: StateFlow<Long> = combine(groupLedgers, pairLedgers, uid) { g, p, u ->
@@ -319,18 +467,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- actions ----------
 
+    // Actions currently running, so a double tap can't submit the same thing twice.
+    private val inFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     private fun launchAction(success: String? = null, block: suspend () -> Unit) {
+        val key = success ?: block.javaClass.name
+        if (!inFlight.add(key)) return
         viewModelScope.launch {
             try {
                 block()
                 if (success != null) _messages.emit(success)
             } catch (e: Exception) {
-                _messages.emit(e.message ?: "Something went wrong. Try again.")
+                _messages.emit(friendlyError(e))
+            } finally {
+                inFlight.remove(key)
             }
         }
     }
 
     fun say(text: String) { _messages.tryEmit(text) }
+
+    /** Plain words for errors; never show raw exception text to people. */
+    private fun friendlyError(e: Exception): String {
+        val m = e.message.orEmpty()
+        return when {
+            "PERMISSION_DENIED" in m -> "You don't have permission to do that here."
+            "UNAVAILABLE" in m || "network" in m.lowercase() -> "You're offline. It'll sync when you're back online."
+            "RESOURCE_EXHAUSTED" in m -> "Too many changes at once. Wait a moment and try again."
+            m.isNotBlank() && m.length < 120 && !m.contains("Exception") -> m
+            else -> "Something went wrong. Try again."
+        }
+    }
 
     /** Calls [onResult] with null on success, or the error to show. */
     fun createFlat(name: String, flatName: String, onResult: (String?) -> Unit) {
@@ -376,7 +543,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val ids = publishDrafts(s, drafts, audience)
             val status = if (s.uid == to) SettlementStatus.CONFIRMED else SettlementStatus.PENDING
             repo.addSettlement(ref, Settlement("", from, to, amount, method, status, note, ids, System.currentTimeMillis()))
-            repo.log(s.flat.id, s.uid, "recorded a payment from ${name(from)} to ${name(to)}")
+            repo.log(s.flat.id, s.uid, "recorded a payment from ${member(from)?.name ?: "someone"} to ${member(to)?.name ?: "someone"}")
             onDone()
         }
     }
@@ -539,12 +706,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Shared expenses stay in the home, because other people's balances depend on them.
      */
     fun deleteAccount(onDone: () -> Unit) {
-        val s = ready() ?: return
+        val u = uid.value ?: return
+        val s = ready()
         stopSync()
         viewModelScope.launch {
             try {
-                repo.leaveFlat(s.flat.id, s.uid, s.flat)
-                repo.deletePersonalData(s.uid)
+                if (s != null) repo.leaveFlat(s.flat.id, s.uid, s.flat)
+                repo.deletePersonalData(u)
                 localMedia.clearAll()
                 FirebaseAuth.getInstance().currentUser?.delete()?.await()
                 onDone()

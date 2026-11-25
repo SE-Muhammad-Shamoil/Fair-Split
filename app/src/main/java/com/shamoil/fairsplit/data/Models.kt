@@ -10,6 +10,8 @@ data class UserProfile(
     val name: String,
     val email: String,
     val flatId: String?,
+    /** Monthly income the budget split is planned against (paisa). */
+    val plannedIncome: Long = 0,
 )
 
 data class Flat(
@@ -53,7 +55,8 @@ data class ExpenseGroup(
     /** Splitwise-style: show the fewest payments instead of every pairwise debt. */
     val simplifyDebts: Boolean = true,
 ) {
-    fun members(flat: Flat): List<String> = if (allMembers) flat.memberIds else memberIds
+    /** Current people in this group. Anyone who left the home is dropped, so they're never billed. */
+    fun members(flat: Flat): List<String> = if (allMembers) flat.memberIds else memberIds.filter { it in flat.memberIds }
 }
 
 /** A 1-on-1 ledger between two members. key = sorted uids joined by "_". */
@@ -119,6 +122,8 @@ data class Expense(
     val entryType: String = EntryType.EXPENSE,
     /** Personal ledger only: which account the money moved through. */
     val account: String = "",
+    /** Duty covers only: the advance this payment came from (checked by the security rules). */
+    val advanceId: String = "",
 )
 
 object EntryType {

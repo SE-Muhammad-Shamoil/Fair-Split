@@ -1,10 +1,17 @@
 rules_version = '2';
 
 // FairSplit security rules.
-// Only members of a flat can read or write anything inside it. Group ledgers are limited to the
-// group's members, 1-on-1 ledgers to the two people, and personal ledgers to their owner.
+//
+// 1. Deny by default: any path not matched below is unreadable and unwritable.
+// 2. Membership: only members of a home can touch anything inside it. Group ledgers are limited
+//    to the group's members, 1-on-1 ledgers to the two people, personal data to its owner.
+// 3. Schema validation on every write: types, ranges and sizes are checked here, not just in the
+//    app, so a modified client can't store oversized, malformed or out-of-range data.
+// 4. Ownership: records say who created them, and that must be the signed-in user.
 service cloud.firestore {
   match /databases/{db}/documents {
+
+    // ---------- identity and membership ----------
 
     function signedIn() { return request.auth != null; }
     function me() { return request.auth.uid; }
@@ -24,72 +31,170 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
+    // ---------- value checks ----------
+
+    function str(v, max) { return v is string && v.size() <= max; }
+    function name(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function amount(v) { return v is int && v > 0 && v <= 100000000000; }
+    function nonNeg(v) { return v is int && v >= 0 && v <= 100000000000; }
+    function time(v) { return v is int && v >= 0; }
+    function list(v, max) { return v is list && v.size() <= max; }
+    function people(v) { return v is map && v.size() <= 50; }
+    function optStr(d, k, max) { return !(k in d) || str(d[k], max); }
+
+    function validExpense(d) {
+      return name(d.title, 80) && amount(d.amount) && str(d.category, 24) && str(d.note, 500)
+        && time(d.date) && people(d.payers) && people(d.shares) && list(d.attachments, 10)
+        && d.createdBy is string && optStr(d, 'account', 40) && optStr(d, 'entryType', 10)
+        && optStr(d, 'kind', 16) && optStr(d, 'splitType', 16);
+    }
+
+    function validSettlement(d) {
+      return d.from is string && d.to is string && d.from != d.to && amount(d.amount)
+        && str(d.method, 24) && str(d.note, 500) && list(d.attachments, 10)
+        && d.status in ['PENDING', 'CONFIRMED'];
+    }
+
+    function validCover(f, g, d) {
+      let advPath = /databases/$(db)/documents/flats/$(f)/advances/$(d.advanceId);
+      return d.kind == 'DUTY_COVER' && d.advanceId is string
+        && get(advPath).data.groupId == g
+        && getAfter(advPath).data.used == get(advPath).data.used + 1
+        && d.payers.size() == 1 && d.shares.size() == 1
+        && d.shares.keys().hasOnly([get(advPath).data.holderId]);
+    }
+
+    function validGroup(d) {
+      return name(d.name, 40) && str(d.icon, 16) && list(d.memberIds, 50) && d.allMembers is bool
+        && d.buyoutEnabled is bool && d.archived is bool;
+    }
+
+    // ---------- users and personal data ----------
+
     match /users/{uid} {
-      allow read, write: if signedIn() && me() == uid;
-      // Personal ledger, budgets, goals, accounts, personal categories: owner only.
-      match /{sub}/{id} {
-        allow read, write: if signedIn() && me() == uid;
+      allow read, delete: if signedIn() && me() == uid;
+      allow create, update: if signedIn() && me() == uid
+        && optStr(request.resource.data, 'name', 100)
+        && (!('plannedIncome' in request.resource.data) || nonNeg(request.resource.data.plannedIncome));
+
+      // Personal ledger: owner only, same validation as shared expenses.
+      match /personal/{id} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && validExpense(request.resource.data);
+      }
+      match /budgets/{c} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && nonNeg(request.resource.data.limit);
+      }
+      match /goals/{id} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && name(request.resource.data.name, 40)
+          && amount(request.resource.data.target) && nonNeg(request.resource.data.saved);
+      }
+      match /accounts/{id} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && name(request.resource.data.name, 40)
+          && request.resource.data.opening is int;
+      }
+      match /categories/{id} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && name(request.resource.data.name, 24) && str(request.resource.data.icon, 16);
       }
     }
 
+    // ---------- invites ----------
+
     match /invites/{code} {
-      allow get: if signedIn();
-      allow create: if signedIn() && getAfter(flatPath(request.resource.data.flatId)).data.adminId == me();
-      allow list, update, delete: if false;
+      // Get one code at a time; listing all codes is never allowed.
+      allow get: if signedIn() && code.size() == 6;
+      allow create: if signedIn() && code.matches('^[A-Z2-9]{6}$')
+        && getAfter(flatPath(request.resource.data.flatId)).data.adminId == me();
+      allow delete: if signedIn() && get(flatPath(resource.data.flatId)).data.adminId == me();
+      allow list, update: if false;
     }
+
+    // ---------- homes ----------
 
     match /flats/{f} {
       allow read: if isMember(f);
       allow create: if signedIn()
         && request.resource.data.adminId == me()
-        && request.resource.data.memberIds == [me()];
-      // The admin can change settings. Anyone with the current invite code can add only themselves.
+        && request.resource.data.memberIds == [me()]
+        && name(request.resource.data.name, 40)
+        && request.resource.data.inviteCode.matches('^[A-Z2-9]{6}$');
       // Leaving: a member removes only themselves (and hands admin on if they had it).
       allow update: if isMember(f)
           && onlyChanges(['memberIds', 'adminId'])
           && !(me() in request.resource.data.memberIds)
           && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
           && (resource.data.adminId != me() || request.resource.data.adminId in resource.data.memberIds);
+      // The admin changes settings (never the member list size beyond removals, never the admin).
       allow update: if isAdmin(f) && request.resource.data.adminId == resource.data.adminId
-        || (signedIn()
+          && name(request.resource.data.name, 40)
+          && request.resource.data.memberIds.size() <= 50
+          && request.resource.data.memberIds.size() <= resource.data.memberIds.size()
+          && optStr(request.resource.data, 'currency', 3);
+      // Joining with the current invite code adds only yourself, up to 50 members.
+      allow update: if signedIn()
           && onlyChanges(['memberIds', 'joinCode'])
           && request.resource.data.joinCode == resource.data.inviteCode
           && !(me() in resource.data.memberIds)
+          && resource.data.memberIds.size() < 50
           && request.resource.data.memberIds.hasAll(resource.data.memberIds)
           && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-          && me() in request.resource.data.memberIds);
+          && me() in request.resource.data.memberIds;
       allow delete: if false;
 
       match /members/{uid} {
         allow read: if isMember(f);
-        allow create: if me() == uid && isMemberAfter(f);
+        allow create: if me() == uid && isMemberAfter(f) && name(request.resource.data.name, 40);
         // You can change your own name and photo; both are type- and size-checked.
         allow update: if (me() == uid && onlyChanges(['name', 'photo'])
-            && request.resource.data.name is string && request.resource.data.name.size() <= 40
-            && (!('photo' in request.resource.data)
-                || (request.resource.data.photo is string && request.resource.data.photo.size() <= 50000)))
-          || isAdmin(f);
+            && name(request.resource.data.name, 40)
+            && (!('photo' in request.resource.data) || str(request.resource.data.photo, 50000)))
+          || (isAdmin(f) && onlyChanges(['role']));
         allow delete: if isAdmin(f) || me() == uid;
       }
 
       match /private/{doc} {
         allow read: if isMember(f);
         allow create: if isMemberAfter(f) && getAfter(flatPath(f)).data.adminId == me();
-        allow update, delete: if false;
+        // The admin rotates the sync secret when removing someone.
+        allow update: if isAdmin(f) && str(request.resource.data.secret, 128);
+        allow delete: if false;
       }
 
       match /groups/{g} {
         allow read: if isMember(f);
-        allow create, update: if isMemberAfter(f);
+        // Create a group you're in; change only a group you belong to (or any, as admin).
+        allow create: if isMemberAfter(f) && validGroup(request.resource.data)
+          && (request.resource.data.allMembers == true || me() in request.resource.data.memberIds);
+        allow update: if isMember(f) && validGroup(request.resource.data)
+          && (isAdmin(f) || resource.data.allMembers == true || me() in resource.data.memberIds);
         allow delete: if isAdmin(f);
 
         match /expenses/{e} {
-          allow read, update, delete: if isMember(f) && inGroup(f, g);
-          // Paid water-duty covers are posted by whoever marks the duty done.
-          allow create: if isMember(f) && (inGroup(f, g) || request.resource.data.kind == 'DUTY_COVER');
+          allow read: if isMember(f) && inGroup(f, g);
+          // Paid duty covers are posted by whoever marks the duty done, even outside the group, but
+          // only together with using up one slot of a real advance in the same batch, and only as
+          // "fund holder owes one coverer".
+          allow create: if isMember(f) && validExpense(request.resource.data)
+            && request.resource.data.createdBy == me()
+            && (inGroup(f, g) || validCover(f, g, request.resource.data));
+          allow update: if isMember(f) && inGroup(f, g) && validExpense(request.resource.data)
+            && request.resource.data.createdBy == resource.data.createdBy
+            && (resource.data.createdBy == me() || isAdmin(f));
+          allow delete: if isMember(f) && inGroup(f, g) && (resource.data.createdBy == me() || isAdmin(f));
         }
         match /settlements/{s} {
-          allow read, write: if isMember(f) && inGroup(f, g);
+          allow read: if isMember(f) && inGroup(f, g);
+          // Only someone in the payment can record it, and only the receiver can mark it CONFIRMED.
+          allow create: if isMember(f) && inGroup(f, g) && validSettlement(request.resource.data)
+            && me() in [request.resource.data.from, request.resource.data.to]
+            && (request.resource.data.status == 'PENDING' || request.resource.data.to == me());
+          allow update: if isMember(f) && inGroup(f, g) && onlyChanges(['status'])
+            && request.resource.data.status == 'CONFIRMED' && resource.data.to == me();
+          allow delete: if isMember(f) && inGroup(f, g) && me() in [resource.data.from, resource.data.to];
         }
       }
 
@@ -99,62 +204,102 @@ service cloud.firestore {
           && request.resource.data.memberIds == p.split('_');
         allow delete: if false;
 
-        match /{sub}/{id} {
-          allow read, write: if isMember(f) && me() in p.split('_');
+        match /expenses/{id} {
+          allow read: if isMember(f) && me() in p.split('_');
+          allow create: if isMember(f) && me() in p.split('_') && validExpense(request.resource.data)
+            && request.resource.data.createdBy == me();
+          allow update: if isMember(f) && me() in p.split('_') && validExpense(request.resource.data)
+            && resource.data.createdBy == me() && request.resource.data.createdBy == me();
+          allow delete: if isMember(f) && me() in p.split('_') && resource.data.createdBy == me();
+        }
+        match /settlements/{id} {
+          allow read: if isMember(f) && me() in p.split('_');
+          allow create: if isMember(f) && me() in p.split('_') && validSettlement(request.resource.data)
+            && (request.resource.data.status == 'PENDING' || request.resource.data.to == me());
+          allow update: if isMember(f) && onlyChanges(['status']) && request.resource.data.status == 'CONFIRMED' && resource.data.to == me();
+          allow delete: if isMember(f) && me() in [resource.data.from, resource.data.to];
         }
       }
 
       match /categories/{c} {
-        allow read, create, update: if isMember(f);
-        allow delete: if isMember(f);
+        allow read, delete: if isMember(f);
+        allow create, update: if isMember(f) && name(request.resource.data.name, 24) && str(request.resource.data.icon, 16);
       }
 
       match /dutyTypes/{t} {
-        allow read, create, update: if isMember(f);
+        allow read: if isMember(f);
+        allow create, update: if isMember(f) && name(request.resource.data.name, 40)
+          && request.resource.data.perTurn is int && request.resource.data.perTurn >= 1 && request.resource.data.perTurn <= 4;
         allow delete: if isAdmin(f);
       }
 
       match /dutyLogs/{l} {
         allow read: if isMember(f);
-        allow create: if isMember(f) && request.resource.data.by == me();
+        allow create: if isMember(f) && request.resource.data.by == me()
+          && request.resource.data.typeId is string
+          && list(request.resource.data.doers, 50) && request.resource.data.doers.size() > 0
+          && list(request.resource.data.expected, 50) && list(request.resource.data.credits, 100)
+          && str(request.resource.data.note, 500) && list(request.resource.data.attachments, 10);
         allow delete: if isMember(f) && (resource.data.by == me() || isAdmin(f));
         allow update: if false;
       }
 
       match /away/{a} {
         allow read: if isMember(f);
-        allow create: if isMember(f) && request.resource.data.uid == me();
+        allow create: if isMember(f) && request.resource.data.uid == me()
+          && time(request.resource.data.from) && time(request.resource.data.to)
+          && request.resource.data.to >= request.resource.data.from;
         allow delete: if isMember(f) && (resource.data.uid == me() || isAdmin(f));
         allow update: if false;
       }
 
       match /excuses/{e} {
         allow read: if isMember(f);
-        allow create: if isMember(f) && request.resource.data.uid == me();
-        // Others vote; nobody votes on their own excuse.
+        allow create: if isMember(f) && request.resource.data.uid == me()
+          && str(request.resource.data.reason, 300) && request.resource.data.status == 'PENDING'
+          && request.resource.data.approvals.size() == 0 && request.resource.data.rejections.size() == 0;
+        // Others vote; nobody votes on their own excuse, and you can only add or remove your own
+        // vote. APPROVED needs as many approvals as the home's setting asks for.
         allow update: if isMember(f) && resource.data.uid != me()
-          && onlyChanges(['approvals', 'rejections', 'status']);
+          && onlyChanges(['approvals', 'rejections', 'status'])
+          && request.resource.data.approvals.toSet().difference(resource.data.approvals.toSet()).hasOnly([me()])
+          && resource.data.approvals.toSet().difference(request.resource.data.approvals.toSet()).hasOnly([me()])
+          && request.resource.data.rejections.toSet().difference(resource.data.rejections.toSet()).hasOnly([me()])
+          && resource.data.rejections.toSet().difference(request.resource.data.rejections.toSet()).hasOnly([me()])
+          && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED']
+          && (request.resource.data.status != 'APPROVED'
+              || request.resource.data.approvals.size() >= get(flatPath(f)).data.excuseApprovals
+              || request.resource.data.approvals.size() >= get(flatPath(f)).data.memberIds.size() - 1);
         allow delete: if isMember(f) && (resource.data.uid == me() || isAdmin(f));
       }
 
       match /advances/{a} {
         allow read: if isMember(f);
-        allow create: if isMember(f) && request.resource.data.buyerId == me();
+        allow create: if isMember(f) && request.resource.data.buyerId == me()
+          && amount(request.resource.data.amount)
+          && request.resource.data.slots is int && request.resource.data.slots >= 1 && request.resource.data.slots <= 999
+          && request.resource.data.used == 0;
         allow update: if isMember(f) && onlyChanges(['used'])
-          && request.resource.data.used == resource.data.used + 1;
+          && request.resource.data.used == resource.data.used + 1
+          && request.resource.data.used <= resource.data.slots;
         allow delete: if isAdmin(f);
       }
 
       match /media/{m} {
         allow read: if isMember(f) && me() in resource.data.audience;
-        allow create: if isMember(f) && request.resource.data.ownerId == me();
-        allow update: if isMember(f) && me() in resource.data.audience && onlyChanges(['holders']);
+        allow create: if isMember(f) && request.resource.data.ownerId == me()
+          && request.resource.data.kind in ['PHOTO', 'VOICE']
+          && str(request.resource.data.sha256, 64) && list(request.resource.data.audience, 50)
+          && str(request.resource.data.thumb, 8000)
+          && request.resource.data.size is int && request.resource.data.size <= 20000000;
+        allow update: if isMember(f) && me() in resource.data.audience && onlyChanges(['holders'])
+          && request.resource.data.holders.size() <= 50;
         allow delete: if isMember(f) && resource.data.ownerId == me();
       }
 
       match /activity/{a} {
         allow read: if isMember(f);
-        allow create: if isMemberAfter(f) && request.resource.data.uid == me();
+        allow create: if isMemberAfter(f) && request.resource.data.uid == me() && str(request.resource.data.text, 200);
         allow update, delete: if false;
       }
     }

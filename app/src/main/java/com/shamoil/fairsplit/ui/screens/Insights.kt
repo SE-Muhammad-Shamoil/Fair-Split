@@ -77,18 +77,21 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
 
     val groupExp: List<Expense> = groupLedgers.values.flatMap { it.expenses }
-    val sharedExp: List<Expense> = groupExp + pairLedgers.values.flatMap { it.expenses }
+    // Duty covers are paid from someone else's advance, so they aren't anyone's own spending.
+    val sharedExp: List<Expense> = (groupExp + pairLedgers.values.flatMap { it.expenses }).filter { it.kind != com.shamoil.fairsplit.data.ExpenseKind.DUTY_COVER }
     fun inMonth(list: List<Expense>, off: Int): List<Expense> { val (s, e) = monthBounds(off); return list.filter { it.date in s until e } }
-    fun myCost(off: Int) = inMonth(sharedExp, off).sumOf { it.shares[me] ?: 0L } + inMonth(personal.expenses, off).sumOf { it.amount }
+    // Personal income isn't spending, so it's left out of cost totals.
+    val personalSpend = personal.expenses.filter { it.entryType != com.shamoil.fairsplit.data.EntryType.INCOME }
+    fun myCost(off: Int) = inMonth(sharedExp, off).sumOf { it.shares[me] ?: 0L } + inMonth(personalSpend, off).sumOf { it.amount }
 
     val (start, _) = monthBounds(offset)
     val flatSpend = inMonth(groupExp, offset).sumOf { it.amount }
     val lastFlatSpend = inMonth(groupExp, offset - 1).sumOf { it.amount }
     val myShare = inMonth(sharedExp, offset).sumOf { it.shares[me] ?: 0L }
-    val mySolo = inMonth(personal.expenses, offset).sumOf { it.amount }
+    val mySolo = inMonth(personalSpend, offset).sumOf { it.amount }
 
     val byCategory = (inMonth(sharedExp, offset).map { it.category to (it.shares[me] ?: 0L) } +
-        inMonth(personal.expenses, offset).map { it.category to it.amount })
+        inMonth(personalSpend, offset).map { it.category to it.amount })
         .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }.filterValues { it > 0 }
         .entries.sortedByDescending { it.value }
     val catMax = byCategory.maxOfOrNull { it.value } ?: 1L

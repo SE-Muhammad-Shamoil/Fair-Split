@@ -36,6 +36,7 @@ data class UpdateInfo(
  * tampered APK can't replace the app; the sha256 check also catches a broken download.
  */
 class Updater(private val context: Context) {
+    companion object { const val MAX_APK_BYTES = 80L * 1024 * 1024 }
 
     private val repo get() = context.getString(R.string.update_repo)
     private val latestBase get() = "https://github.com/$repo/releases/latest/download"
@@ -52,12 +53,14 @@ class Updater(private val context: Context) {
     /** Returns the newer release, or null when this is already the latest. Throws on network errors. */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
         val json = JSONObject(httpGet("$latestBase/version.json").bufferedReader().use { it.readText() })
+        val sha = json.optString("sha256").lowercase()
+        if (!Regex("^[0-9a-f]{64}$").matches(sha)) error("This update isn't signed with a fingerprint. Skipping it.")
         val info = UpdateInfo(
             versionCode = json.getLong("versionCode"),
             versionName = json.optString("versionName"),
             notes = json.optString("notes"),
             apkUrl = json.optString("apkUrl").ifEmpty { "$latestBase/fairsplit.apk" },
-            sha256 = json.optString("sha256"),
+            sha256 = sha,
         )
         if (info.versionCode > currentVersionCode()) info else null
     }
@@ -69,6 +72,7 @@ class Updater(private val context: Context) {
         val out = File(dir, "fairsplit-${info.versionCode}.apk")
         val conn = open(info.apkUrl)
         val total = conn.contentLengthLong.takeIf { it > 0 } ?: -1L
+        if (total > MAX_APK_BYTES) error("That update is too large.")
         conn.inputStream.use { input ->
             out.outputStream().use { output ->
                 val buf = ByteArray(64 * 1024)
@@ -78,11 +82,12 @@ class Updater(private val context: Context) {
                     if (n < 0) break
                     output.write(buf, 0, n)
                     read += n
+                    if (read > MAX_APK_BYTES) error("That update is too large.")
                     if (total > 0) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
                 }
             }
         }
-        if (info.sha256.isNotEmpty() && LocalMedia.sha256(out) != info.sha256) {
+        if (LocalMedia.sha256(out) != info.sha256) {
             out.delete()
             throw IllegalStateException("The download was damaged. Try again.")
         }
@@ -114,8 +119,14 @@ class Updater(private val context: Context) {
 
     private fun open(url: String): HttpURLConnection {
         var current = url
+        fun allowed(u: String) = try {
+            val x = URL(u)
+            x.protocol == "https" && (x.host == "github.com" || x.host.endsWith(".githubusercontent.com"))
+        } catch (e: Exception) { false }
         // Follow GitHub's redirects to its download host ourselves, a few hops at most.
         repeat(5) {
+            // Only GitHub over https, at every hop, so a tampered version.json can't point elsewhere.
+            if (!allowed(current)) error("Update link isn't from GitHub. Skipping it.")
             val c = (URL(current).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000

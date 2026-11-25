@@ -35,6 +35,7 @@ import com.shamoil.fairsplit.domain.Money
 import com.shamoil.fairsplit.ui.AppViewModel
 import com.shamoil.fairsplit.ui.Draft
 import com.shamoil.fairsplit.ui.components.AppCard
+import com.shamoil.fairsplit.ui.components.AmountField
 import com.shamoil.fairsplit.ui.components.SoftField
 import com.shamoil.fairsplit.ui.components.AttachmentPicker
 import com.shamoil.fairsplit.ui.components.Caption
@@ -90,10 +91,7 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
             ChoiceChips(people, from, { vm.name(it) }, { from = it })
             SectionLabel("Who received")
             ChoiceChips(people, to, { vm.name(it) }, { to = it })
-            SoftField(
-                amount, { amount = it }, label = { Text("Amount (Rs)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
+            AmountField(amount, { amount = it }, label = "Amount")
             SectionLabel("How")
             ChoiceChips(METHODS, method, { it }, { method = it })
             SoftField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
@@ -201,7 +199,9 @@ fun BuyoutScreen(vm: AppViewModel, groupId: String, nav: Nav, snackbar: Snackbar
         val a = Money.parse(amount); val s = slots.toIntOrNull()
         error = when {
             a == null || a <= 0 -> "Enter the amount"
-            s == null || s <= 0 -> "Enter how many slots"
+            s == null || s <= 0 -> "Enter how many turns"
+            s > 999 -> "That's too many turns. Use 999 or fewer."
+            a < s -> "Pay at least ${Money.format(s.toLong())} so each turn is worth something"
             else -> null
         }
         if (error == null) vm.addAdvance(groupId, a!!, s!!) { nav.back() }
@@ -217,10 +217,7 @@ fun BuyoutScreen(vm: AppViewModel, groupId: String, nav: Nav, snackbar: Snackbar
                 Row2({ Text("Group") }, { Text(g.name) })
                 Row2({ Text("Fund held by") }, { Text(vm.name(g.fundHolderId)) })
             }
-            SoftField(
-                amount, { amount = it }, label = { Text("Amount you're paying (Rs)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
+            AmountField(amount, { amount = it }, label = "Amount you're paying")
             SoftField(
                 slots, { slots = it.filter(Char::isDigit).take(3) }, label = { Text("Number of duty slots") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

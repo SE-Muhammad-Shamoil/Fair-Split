@@ -604,3 +604,55 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 112.dp) {
         )
     }
 }
+
+
+/**
+ * Amount entry with a built-in calculator: type 250+130*2 and see "= Rs 510" live.
+ * The operator row adds keys the number keyboard doesn't have.
+ */
+@Composable
+fun AmountField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    big: Boolean = false,
+) {
+    val allowed = "0123456789.,+-*/()×÷−"
+    Column(modifier) {
+        SoftField(
+            value, { onValueChange(it.filter { c -> c in allowed }.take(com.shamoil.fairsplit.domain.Calc.MAX_LENGTH)) },
+            label = label?.let { { Text(it) } },
+            placeholder = if (big) { { Text("0", style = MaterialTheme.typography.displayMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } } else null,
+            singleLine = true,
+            container = if (big) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            textStyle = if (big) MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center) else LocalTextStyle.current,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = Space.xs),
+            horizontalArrangement = if (big) Arrangement.Center else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("+", "−", "×", "÷", "(", ")").forEach { k ->
+                Box(
+                    Modifier.padding(end = Space.xs).size(36.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onValueChange((value + k).take(com.shamoil.fairsplit.domain.Calc.MAX_LENGTH)) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(k, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
+            }
+        }
+        if (com.shamoil.fairsplit.domain.Calc.isExpression(value)) {
+            val result = com.shamoil.fairsplit.domain.Calc.toPaisa(value)
+            Text(
+                if (result != null) "= ${Money.format(result)}" else "Finish the sum",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (result != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (big) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+            )
+        }
+    }
+}

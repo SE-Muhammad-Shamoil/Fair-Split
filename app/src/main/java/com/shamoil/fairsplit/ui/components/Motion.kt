@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,4 +95,44 @@ fun animatedPaisa(target: Long): Long {
         last = target
     }
     return if (a.isRunning) a.value.toLong() else target
+}
+
+/**
+ * A short confetti burst, drawn on a Canvas: about 36 soft-coloured pieces fly up and fall.
+ * Plays once each time [trigger] changes to a new non-zero value.
+ */
+@Composable
+fun ConfettiBurst(trigger: Int, modifier: Modifier = Modifier) {
+    if (trigger == 0) return
+    val progress = remember(trigger) { Animatable(0f) }
+    LaunchedEffect(trigger) { progress.animateTo(1f, tween(1400, easing = androidx.compose.animation.core.LinearEasing)) }
+    if (progress.value >= 1f) return
+    val colors = listOf(
+        androidx.compose.ui.graphics.Color(0xFF3FA58A), androidx.compose.ui.graphics.Color(0xFF2A7C9B),
+        androidx.compose.ui.graphics.Color(0xFFFFD9A8), androidx.compose.ui.graphics.Color(0xFFE4DEFF),
+        androidx.compose.ui.graphics.Color(0xFFFADCE8),
+    )
+    val pieces = remember(trigger) {
+        val r = java.util.Random(trigger.toLong())
+        List(36) { Triple(r.nextFloat() * 2f - 1f, 0.6f + r.nextFloat() * 0.8f, r.nextInt(colors.size)) }
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val t = progress.value
+        val cx = size.width / 2f
+        val cy = size.height * 0.55f
+        pieces.forEachIndexed { i, (dx, speed, c) ->
+            val x = cx + dx * size.width * 0.45f * t
+            // Up first, then gravity pulls it down.
+            val y = cy - speed * size.height * 0.7f * t + size.height * 0.9f * t * t
+            val alpha = (1f - t).coerceIn(0f, 1f)
+            rotate(degrees = 360f * t * (if (i % 2 == 0) 1 else -1), pivot = androidx.compose.ui.geometry.Offset(x, y)) {
+                drawRoundRect(
+                    color = colors[c].copy(alpha = alpha),
+                    topLeft = androidx.compose.ui.geometry.Offset(x - 5f, y - 3f),
+                    size = androidx.compose.ui.geometry.Size(10f, 6f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
+                )
+            }
+        }
+    }
 }

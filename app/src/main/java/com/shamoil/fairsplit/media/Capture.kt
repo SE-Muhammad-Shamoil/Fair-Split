@@ -57,10 +57,9 @@ object PhotoCompressor {
     @Suppress("DEPRECATION")
     private fun webp() = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
 
-    fun decodeThumb(b64: String): Bitmap? = try {
-        val bytes = Base64.decode(b64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    } catch (e: Exception) { null }
+    /** Previews are tiny; anything claiming to be bigger than 128 px is refused (see ImageSanitizer). */
+    fun decodeThumb(b64: String): Bitmap? =
+        if (b64.length > 8000) null else ImageSanitizer.decodeAvatar(b64, maxSide = 128)
 }
 
 /** Records AAC voice notes at a low bitrate (about 60 KB for 30 seconds). */

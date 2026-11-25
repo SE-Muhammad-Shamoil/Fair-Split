@@ -9,6 +9,8 @@ import com.shamoil.fairsplit.domain.CoverPayment
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.delay
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,18 +33,51 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
 
     private fun <T> docFlow(path: String, map: (DocumentSnapshot) -> T): Flow<T?> = callbackFlow {
         val reg = db.document(path).addSnapshotListener { snap, err ->
-            if (err != null) { trySend(null); return@addSnapshotListener }
-            trySend(if (snap != null && snap.exists()) map(snap) else null)
+            if (err != null) { close(err); return@addSnapshotListener }
+            trySend(if (snap != null && snap.exists()) safeMap(snap, map) else null)
         }
         awaitClose { reg.remove() }
-    }
+    }.retryWithBackoff()
 
+    /**
+     * Live query. On an error the last good data stays on screen (instead of looking empty), and
+     * the listener re-attaches with growing delays, because Firestore listeners stop after an error.
+     */
     private fun <T> queryFlow(query: Query, map: (DocumentSnapshot) -> T): Flow<List<T>> = callbackFlow {
         val reg = query.addSnapshotListener { snap, err ->
-            if (err != null) { trySend(emptyList()); return@addSnapshotListener }
-            trySend(snap?.documents?.map(map) ?: emptyList())
+            if (err != null) { close(err); return@addSnapshotListener }
+            trySend(snap?.documents?.mapNotNull { safeMap(it, map) } ?: emptyList())
         }
         awaitClose { reg.remove() }
+    }.retryWithBackoff()
+
+    private fun <T> Flow<T>.retryWithBackoff(): Flow<T> = retryWhen { _, attempt ->
+        delay(minOf(60_000L, 1_000L shl attempt.toInt().coerceAtMost(6)))
+        true
+    }
+
+    /** A malformed document is skipped instead of crashing the whole list. */
+    private fun <T> safeMap(snap: DocumentSnapshot, map: (DocumentSnapshot) -> T): T? =
+        try { map(snap) } catch (e: Exception) { null }
+
+    /** The home document, plus whether we've been refused access (removed from the home). */
+    fun flatWatch(flatId: String): Flow<Pair<Flat?, Boolean>> = callbackFlow {
+        val reg = db.document("flats/$flatId").addSnapshotListener { snap, err ->
+            if (err != null) {
+                val denied = (err as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                trySend(null to denied)
+                if (!denied) close(err)
+                return@addSnapshotListener
+            }
+            trySend((if (snap != null && snap.exists()) safeMap(snap) { it.toFlat() } else null) to false)
+        }
+        awaitClose { reg.remove() }
+    }.retryWithBackoff()
+
+    /** Forget a home we no longer belong to, so the app shows the join/create screen. */
+    suspend fun clearMyFlat(uid: String) {
+        db.document("users/$uid").set(mapOf("flatId" to null), SetOptions.merge()).done()
     }
 
     private fun col(path: String) = db.collection(path)
@@ -89,6 +124,8 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     /** Join with an invite code. Returns an error message, or null on success. */
     suspend fun joinFlat(uid: String, name: String, email: String, code: String): String? {
         val c = code.trim().uppercase()
+        // The code becomes part of a database path, so only the exact 6-character format is accepted.
+        if (!com.shamoil.fairsplit.domain.Validate.inviteCode(c)) return "That code doesn't look right. It's 6 letters and numbers."
         val invite = db.document("invites/$c").get().await()
         val flatId = invite.getString("flatId") ?: return "That code doesn't match any flat"
         val count = try {
@@ -232,7 +269,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
                 id = eRef.id, title = "${type.name} cover", amount = adv.perSlot, category = "Other",
                 date = now(), note = "Paid from the duty fund", payers = mapOf(p.coverId to adv.perSlot),
                 shares = mapOf(adv.holderId to adv.perSlot), splitType = "EXACT", attachments = emptyList(),
-                createdBy = uid, createdAt = now(), kind = ExpenseKind.DUTY_COVER,
+                createdBy = uid, createdAt = now(), kind = ExpenseKind.DUTY_COVER, advanceId = adv.id,
             )
             batch.set(eRef, e.toMap())
         }
@@ -266,15 +303,20 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
 
     /** Records a vote and settles the excuse once enough people agree or disagree. */
     suspend fun voteExcuse(flatId: String, excuse: Excuse, uid: String, approve: Boolean, needed: Int, voters: Int) {
-        val approvals = if (approve) (excuse.approvals + uid).distinct() else excuse.approvals - uid
-        val rejections = if (!approve) (excuse.rejections + uid).distinct() else excuse.rejections - uid
-        val status = when {
-            approvals.size >= needed -> ExcuseStatus.APPROVED
-            rejections.size > voters - needed -> ExcuseStatus.REJECTED
-            else -> ExcuseStatus.PENDING
-        }
-        db.document("flats/$flatId/excuses/${excuse.id}")
-            .update(mapOf("approvals" to approvals, "rejections" to rejections, "status" to status)).done()
+        // A transaction reads the latest votes, so two people voting at once don't overwrite each other.
+        val ref = db.document("flats/$flatId/excuses/${excuse.id}")
+        val status = db.runTransaction { tx ->
+            val cur = tx.get(ref).toExcuse()
+            val approvals = if (approve) (cur.approvals + uid).distinct() else cur.approvals - uid
+            val rejections = if (!approve) (cur.rejections + uid).distinct() else cur.rejections - uid
+            val status = when {
+                approvals.size >= needed -> ExcuseStatus.APPROVED
+                rejections.size > voters - needed -> ExcuseStatus.REJECTED
+                else -> ExcuseStatus.PENDING
+            }
+            tx.update(ref, mapOf("approvals" to approvals, "rejections" to rejections, "status" to status))
+            status
+        }.await()
         if (status != ExcuseStatus.PENDING) log(flatId, uid, "excuse ${status.lowercase()}")
     }
 
@@ -309,6 +351,10 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     // ---------- personal finance ----------
 
     private fun safeId(name: String) = name.replace("/", "-").ifBlank { "unnamed" }
+
+    suspend fun setPlannedIncome(uid: String, amount: Long) {
+        db.document("users/$uid").set(mapOf("plannedIncome" to amount), SetOptions.merge()).done()
+    }
 
     fun budgets(uid: String) = queryFlow(col("users/$uid/budgets")) { it.toBudget() }
     suspend fun saveBudget(uid: String, b: Budget) {
@@ -356,24 +402,28 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
 
     /** Removes [uid] from the home. If they were admin, the next member becomes admin. */
     suspend fun leaveFlat(flatId: String, uid: String, flat: Flat) {
+        log(flatId, uid, "left")
         val batch = db.batch()
         val rest = flat.memberIds - uid
+        // Last one out: retire the invite so nobody can join a home with no admin.
+        if (rest.isEmpty() && flat.adminId == uid) batch.delete(db.document("invites/${flat.inviteCode}"))
         val updates = mutableMapOf<String, Any>("memberIds" to FieldValue.arrayRemove(uid))
         if (flat.adminId == uid && rest.isNotEmpty()) updates["adminId"] = rest.first()
         batch.update(db.document("flats/$flatId"), updates)
         batch.delete(db.document("flats/$flatId/members/$uid"))
         batch.set(db.document("users/$uid"), mapOf("flatId" to null), SetOptions.merge())
         batch.commit().done()
-        log(flatId, uid, "left")
     }
 
     /** Admin only: take someone out of the home. */
     suspend fun removeMember(flatId: String, uid: String, by: String) {
+        log(flatId, by, "removed a member")
         val batch = db.batch()
+        // New sync secret, so the removed person's phone can no longer pair with ours.
+        batch.update(db.document("flats/$flatId/private/nearby"), "secret", randomHex(32))
         batch.update(db.document("flats/$flatId"), "memberIds", FieldValue.arrayRemove(uid))
         batch.delete(db.document("flats/$flatId/members/$uid"))
         batch.commit().done()
-        log(flatId, by, "removed a member")
     }
 
     /** Deletes everything stored under users/{uid}: personal ledger, budgets, goals, accounts. */

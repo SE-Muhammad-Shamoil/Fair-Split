@@ -82,6 +82,7 @@ import com.shamoil.fairsplit.domain.Splits
 import com.shamoil.fairsplit.ui.AppViewModel
 import com.shamoil.fairsplit.ui.Draft
 import com.shamoil.fairsplit.ui.components.AppCard
+import com.shamoil.fairsplit.ui.components.AmountField
 import com.shamoil.fairsplit.ui.components.SoftField
 import com.shamoil.fairsplit.ui.components.AttachmentPicker
 import com.shamoil.fairsplit.ui.components.Avatar
@@ -235,14 +236,7 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
 
             if (!(splitType == SplitType.ITEMS && shared)) {
                 Caption("Amount in rupees", textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                SoftField(
-                    amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                    placeholder = { Text("0", style = MaterialTheme.typography.displayMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-                    singleLine = true, container = Color.Transparent,
-                    textStyle = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center),
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                AmountField(amountText, { amountText = it }, big = true)
             } else {
                 Caption("Total from items", textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 MoneyText(itemsTotal(), style = MaterialTheme.typography.displaySmall, modifier = Modifier.fillMaxWidth().wrapContentWidth())

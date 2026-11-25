@@ -16,6 +16,8 @@ object Routes {
     const val GROUP_EDIT = "groupEdit?id={id}"
     const val BUYOUT = "buyout/{groupId}"
     const val EXCUSE = "excuse"
+    const val PERSONAL = "personal"
+    const val ADD_PERSONAL = "addPersonal?edit={edit}"
 
     val tabs = listOf(HOME, MONEY, DUTIES, INSIGHTS)
 }
@@ -33,8 +35,10 @@ class Nav(val controller: NavHostController) {
     }
 
     fun back() { controller.popBackStack() }
-    fun ledger(ref: LedgerRef) = go("ledger/${ref.routeType}/${ref.routeId}")
-    fun addExpense(ref: LedgerRef, editId: String? = null) = go("add/${ref.routeType}/${ref.routeId}" + (editId?.let { "?edit=$it" } ?: ""))
+    fun ledger(ref: LedgerRef) = if (ref is LedgerRef.Personal) go(Routes.PERSONAL) else go("ledger/${ref.routeType}/${ref.routeId}")
+    fun addExpense(ref: LedgerRef, editId: String? = null) =
+        if (ref is LedgerRef.Personal) go("addPersonal" + (editId?.let { "?edit=$it" } ?: ""))
+        else go("add/${ref.routeType}/${ref.routeId}" + (editId?.let { "?edit=$it" } ?: ""))
     fun expense(ref: LedgerRef, id: String) = go("expense/${ref.routeType}/${ref.routeId}/$id")
     fun settle(ref: LedgerRef, from: String? = null, to: String? = null, amount: Long? = null) =
         go("settle/${ref.routeType}/${ref.routeId}?from=${from ?: ""}&to=${to ?: ""}&amount=${amount ?: 0}")

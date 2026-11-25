@@ -96,11 +96,21 @@ object ImageSanitizer {
         } catch (e: Exception) { null } finally { c.disconnect() }
     }
 
-    fun decodeAvatar(b64: String): Bitmap? = try {
-        if (b64.length > MAX_OUTPUT_CHARS + 100) null
-        else Base64.decode(b64, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            ?.takeIf { max(it.width, it.height) <= 1024 }
-    } catch (e: Exception) { null }
+    /**
+     * Decodes a stored avatar or preview safely. Someone could store a tiny file that claims to be
+     * 20000×20000 pixels; decoding that would run every viewer out of memory. So the size is read
+     * first and anything larger than [maxSide] is refused before a single pixel is decoded.
+     */
+    fun decodeAvatar(b64: String, maxSide: Int = 1024): Bitmap? = try {
+        if (b64.isEmpty() || b64.length > MAX_OUTPUT_CHARS + 100) null
+        else {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            if (o.outWidth !in 1..maxSide || o.outHeight !in 1..maxSide) null
+            else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+    } catch (t: Throwable) { null }
 
     @Suppress("DEPRECATION")
     private fun webp() = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
