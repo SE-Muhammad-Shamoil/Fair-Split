@@ -70,7 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.shamoil.fairsplit.data.CATEGORIES
+import com.shamoil.fairsplit.domain.Limits
+import com.shamoil.fairsplit.domain.Validate
 import com.shamoil.fairsplit.data.Expense
 import com.shamoil.fairsplit.data.LedgerRef
 import com.shamoil.fairsplit.domain.ItemLine
@@ -110,6 +111,8 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
     val groups by vm.groups.collectAsState()
     val members by vm.members.collectAsState()
     val ledger by vm.ledger(ref).collectAsState()
+    val homeCats by vm.homeCategories.collectAsState()
+    val categoryNames = homeCats.map { it.name }
     val me = uid ?: return
     val f = flat ?: return
 
@@ -157,8 +160,9 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
     fun save() {
         error = null
         val total = if (splitType == SplitType.ITEMS && shared) itemsTotal() else Money.parse(amountText)
-        if (total == null || total <= 0) { error = "Enter an amount"; return }
-        if (title.isBlank()) { error = "Enter what it was for"; return }
+        Validate.amount(total)?.let { error = it; return }
+        Validate.title(title)?.let { error = it; return }
+        if (total == null) return
 
         val payers: Map<String, Long> = when {
             !shared -> mapOf(me to total)
@@ -183,7 +187,7 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
         saving = true
         val e = Expense(
             id = existing?.id ?: vm.repo.newExpenseId(ref),
-            title = title.trim(), amount = total, category = category, date = date, note = note.trim(),
+            title = Validate.clean(title), amount = total, category = category, date = date, note = Validate.clean(note, keepNewlines = true).take(Limits.NOTE),
             payers = payers, shares = shares, splitType = if (shared) splitType.name else "PERSONAL",
             attachments = existing?.attachments ?: emptyList(), createdBy = existing?.createdBy ?: me,
             createdAt = existing?.createdAt ?: System.currentTimeMillis(),
@@ -250,7 +254,7 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
             )
 
             // Start scrolled to the chosen category so the selection is always in view.
-            val chips = rememberLazyListState(initialFirstVisibleItemIndex = CATEGORIES.indexOf(category).coerceAtLeast(0))
+            val chips = rememberLazyListState(initialFirstVisibleItemIndex = categoryNames.indexOf(category).coerceAtLeast(0))
             LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 item {
                     FilterChip(
@@ -259,7 +263,7 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
                         shape = CircleShape, border = null, colors = softChipColors(),
                     )
                 }
-                items(CATEGORIES) { c ->
+                items(categoryNames) { c ->
                     FilterChip(
                         selected = c == category, onClick = { category = c }, label = { Text(c) },
                         leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(18.dp)) },

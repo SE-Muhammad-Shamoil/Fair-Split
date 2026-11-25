@@ -40,6 +40,7 @@ import com.shamoil.fairsplit.ui.components.AttachmentPicker
 import com.shamoil.fairsplit.ui.components.Caption
 import com.shamoil.fairsplit.ui.components.ChoiceChips
 import com.shamoil.fairsplit.ui.components.ErrorText
+import com.shamoil.fairsplit.domain.Validate
 import com.shamoil.fairsplit.ui.components.FormAction
 import com.shamoil.fairsplit.ui.components.MemberPicker
 import com.shamoil.fairsplit.ui.components.Row2
@@ -118,6 +119,7 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
     var allMembers by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf(me)) }
     var buyout by rememberSaveable { mutableStateOf(false) }
+    var simplify by rememberSaveable { mutableStateOf(true) }
     var holder by rememberSaveable { mutableStateOf(me) }
     var archived by rememberSaveable { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(groupId == null) }
@@ -126,18 +128,18 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
     LaunchedEffect(existing) {
         if (!loaded && existing != null) {
             name = existing.name; icon = existing.icon; allMembers = existing.allMembers
-            selected = existing.memberIds.toSet(); buyout = existing.buyoutEnabled
+            selected = existing.memberIds.toSet(); buyout = existing.buyoutEnabled; simplify = existing.simplifyDebts
             holder = existing.fundHolderId ?: f.adminId; archived = existing.archived; loaded = true
         }
     }
 
     fun save() {
-        if (name.isBlank()) { error = "Give the group a name"; return }
+        Validate.name(name, "group name")?.let { error = it; return }
         val ids = if (allMembers) emptyList() else selected.toList()
         if (!allMembers && ids.size < 2) { error = "A group needs at least 2 people"; return }
         val g = ExpenseGroup(
             id = existing?.id ?: "", name = name.trim(), icon = icon, memberIds = ids, allMembers = allMembers,
-            buyoutEnabled = buyout, fundHolderId = holder, archived = archived, createdAt = existing?.createdAt ?: 0,
+            buyoutEnabled = buyout, fundHolderId = holder, archived = archived, createdAt = existing?.createdAt ?: 0, simplifyDebts = simplify,
         )
         vm.saveGroup(g) { nav.back() }
     }
@@ -151,9 +153,11 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
             SectionLabel("Icon")
             ChoiceChips(GROUP_ICONS, icon, { it.replaceFirstChar { c -> c.uppercase() } }, { icon = it })
             SectionLabel("Members")
-            SwitchRow("Everyone in the flat", "New flatmates join automatically", allMembers) { allMembers = it }
+            SwitchRow("Everyone in the home", "People who join later are added automatically", allMembers) { allMembers = it }
             if (!allMembers) MemberPicker(members, selected, { u -> selected = if (u in selected) selected - u else selected + u })
-            SectionLabel("Water duty buy-out")
+            SectionLabel("Balances")
+            SwitchRow("Simplify debts", "Show the fewest payments that settle everyone, instead of every person-to-person debt", simplify) { simplify = it }
+            SectionLabel("Duty buy-out")
             SwitchRow("Allow buy-out in this group", "Members can pay in advance for others to cover their duty", buyout) { buyout = it }
             if (buyout) {
                 Caption("Who holds the duty fund cash")

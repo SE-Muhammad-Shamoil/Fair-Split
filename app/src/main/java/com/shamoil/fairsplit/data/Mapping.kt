@@ -29,7 +29,7 @@ fun DocumentSnapshot.toFlat() = Flat(
     currency = str("currency").ifEmpty { "PKR" },
 )
 
-fun DocumentSnapshot.toMember() = Member(id, str("name"), str("email"), int("colorIndex"), str("role"), long("joinedAt"))
+fun DocumentSnapshot.toMember() = Member(id, str("name"), str("email"), int("colorIndex"), str("role"), long("joinedAt"), str("photo"))
 
 fun DocumentSnapshot.toGroup() = ExpenseGroup(
     id = id,

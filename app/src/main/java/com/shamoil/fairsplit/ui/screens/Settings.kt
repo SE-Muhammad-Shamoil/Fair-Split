@@ -1,6 +1,32 @@
 package com.shamoil.fairsplit.ui.screens
 
 import android.app.Activity
+import com.shamoil.fairsplit.ui.components.softChipColors
+import com.shamoil.fairsplit.ui.components.categoryIcon
+import com.shamoil.fairsplit.ui.components.Avatar
+import com.shamoil.fairsplit.domain.Validate
+import com.shamoil.fairsplit.domain.Limits
+import com.shamoil.fairsplit.data.Category
+import com.shamoil.fairsplit.data.CURRENCIES
+import com.shamoil.fairsplit.data.CATEGORY_ICONS
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.horizontalScroll
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +70,9 @@ import com.shamoil.fairsplit.ui.components.VSpace
 import com.shamoil.fairsplit.ui.theme.Space
 import kotlinx.coroutines.launch
 
+const val PRIVACY_URL = "https://github.com/SE-Muhammad-Shamoil/fairsplit-releases/blob/main/PRIVACY.md"
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRequestNearby: () -> Unit) {
     val activity = LocalContext.current as Activity
@@ -51,6 +80,7 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
     val uid by vm.uid.collectAsState()
     val flat by vm.flat.collectAsState()
     val members by vm.members.collectAsState()
+    val categories by vm.homeCategories.collectAsState()
     val sync by vm.nearby.status.collectAsState()
     val available by vm.localMedia.available.collectAsState()
     val me = uid ?: return
@@ -58,6 +88,11 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
     val isAdmin = f.adminId == me
     var editName by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<String?>(null) }
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.setPhoto(activity, uri) }
 
     val version = remember {
         try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName } catch (e: Exception) { "?" }
@@ -70,10 +105,24 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
         ) {
             SectionLabel("You")
             AppCard {
-                MemberRow(vm.member(me), subtitle = vm.member(me)?.email) { TextButton(onClick = { editName = true }) { Text("Edit name") } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(vm.member(me), 64.dp)
+                    Spacer(Modifier.width(Space.lg))
+                    Column(Modifier.weight(1f)) {
+                        Text(vm.member(me)?.name ?: "", style = MaterialTheme.typography.titleMedium)
+                        Caption(vm.member(me)?.email ?: "")
+                    }
+                }
+                VSpace()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    FilledTonalButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { IconText(Icons.Filled.Photo, "Change photo") }
+                    TextButton(onClick = vm::useGooglePhoto) { Text("Use Google photo") }
+                    if (vm.member(me)?.photo?.isNotEmpty() == true) TextButton(onClick = vm::removePhoto) { Text("Remove") }
+                    TextButton(onClick = { editName = true }) { Text("Edit name") }
+                }
             }
 
-            SectionLabel("Flat")
+            SectionLabel("Home")
             AppCard {
                 Row2({ Text(f.name, style = MaterialTheme.typography.titleSmall) }, { if (isAdmin) Pill("You're admin", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) })
                 VSpace()
@@ -81,12 +130,37 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                 Row2({ InviteCode(f.inviteCode) }, {
                     FilledTonalButton(onClick = { shareInvite(activity, f) }) { IconText(Icons.Filled.Share, "Share invite code") }
                 })
+                if (isAdmin) TextButton(onClick = vm::regenerateInvite) { Text("Make a new code") }
             }
             members.forEach { m ->
-                MemberRow(m, subtitle = if (m.uid == f.adminId) "Admin" else "Member")
+                MemberRow(m, subtitle = if (m.uid == f.adminId) "Admin" else "Member") {
+                    if (isAdmin && m.uid != me) TextButton(onClick = { removing = m.uid }) { Text("Remove") }
+                }
             }
 
-            SectionLabel("Water duty rules")
+            SectionLabel("Currency")
+            AppCard {
+                ChoiceChips(CURRENCIES.map { it.first }, f.currency, { code -> "${CURRENCIES.first { it.first == code }.second} $code" }, { if (isAdmin) vm.setCurrency(it) })
+                if (!isAdmin) Caption("Only the admin can change the home's currency.")
+            }
+
+            SectionLabel("Categories")
+            AppCard {
+                Caption("Used for shared expenses in this home. Add your own; the built-in ones can't be removed.")
+                VSpace(Space.sm)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    categories.forEach { c ->
+                        FilterChip(
+                            selected = false, onClick = { if (c.id.isNotEmpty()) editingCategory = c },
+                            label = { Text(c.name) }, leadingIcon = { Icon(categoryIcon(c.icon), null, Modifier.size(18.dp)) },
+                            shape = CircleShape, border = null, colors = softChipColors(),
+                        )
+                    }
+                }
+                TextButton(onClick = { editingCategory = Category("", "", "other", 0) }) { IconText(Icons.Filled.Add, "Add category") }
+            }
+
+            SectionLabel("Duty rules")
             AppCard {
                 Caption("Approvals needed for an excuse")
                 ChoiceChips(listOf(1, 2, 3, 4), f.excuseApprovals, { "$it" }, { if (isAdmin) vm.updateSettings(mapOf("excuseApprovals" to it)) })
@@ -94,15 +168,15 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                 Caption("Shortest excuse")
                 ChoiceChips(listOf(3, 5, 7, 10), f.minExcuseDays, { "$it days" }, { if (isAdmin) vm.updateSettings(mapOf("minExcuseDays" to it)) })
                 VSpace()
-                Caption("A duty done alone counts as")
-                ChoiceChips(listOf(1, 2), f.soloCredit, { if (it == 1) "1 slot" else "2 slots" }, { if (isAdmin) vm.updateSettings(mapOf("soloCredit" to it)) })
+                Caption("A turn done alone counts as")
+                ChoiceChips(listOf(1, 2), f.soloCredit, { if (it == 1) "1 turn" else "2 turns" }, { if (isAdmin) vm.updateSettings(mapOf("soloCredit" to it)) })
                 if (!isAdmin) Caption("Only the admin can change these.")
             }
 
             SectionLabel("Photo and voice sync")
             AppCard {
                 Row2({ Text(if (sync.running) "On" else "Off", style = MaterialTheme.typography.titleSmall) }, {
-                    Caption(if (sync.peers.isEmpty()) "No flatmates nearby" else "Connected to ${sync.peers.joinToString { vm.name(it) }}")
+                    Caption(if (sync.peers.isEmpty()) "Nobody nearby" else "Connected to ${sync.peers.joinToString { vm.name(it) }}")
                 })
                 if (sync.receiving > 0) Caption("Receiving ${sync.receiving} file${if (sync.receiving > 1) "s" else ""}…")
                 sync.error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
@@ -113,13 +187,18 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
 
             SectionLabel("App")
             AppCard {
-                Row2({ Text("Version $version") }, {
+                Row2({ Text("FairSplit $version") }, {
                     TextButton(onClick = { vm.checkForUpdate(manual = true) }) { Text("Check for updates") }
                 })
                 Caption(if (vm.updater.isReleaseBuild) "The app checks for a new version each time it opens." else "This is a test build. Updates are only offered to release builds.")
                 TextButton(onClick = vm::replayTour) { Text("Show the walkthrough") }
+                TextButton(onClick = { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL))) }) { Text("Privacy policy") }
             }
-            FilledTonalButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().padding(vertical = Space.md)) { Text("Sign out") }
+            FilledTonalButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().padding(top = Space.md)) { Text("Sign out") }
+            TextButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth()) { Text("Leave ${f.name}") }
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(bottom = Space.xl)) {
+                Text("Delete my account", color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 
@@ -131,13 +210,14 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
             title = { Text("Your name") },
             text = {
                 Column {
-                    SoftField(text, { text = it; nameError = null }, singleLine = true)
+                    SoftField(text, { text = it.take(Limits.NAME); nameError = null }, singleLine = true)
                     ErrorText(nameError)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (text.isBlank()) { nameError = "Enter your name"; return@TextButton }
+                    val err = Validate.name(text)
+                    if (err != null) { nameError = err; return@TextButton }
                     vm.rename(text.trim()); editName = false
                 }) { Text("Save") }
             },
@@ -148,9 +228,88 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
-            text = { Text("Your data stays in the flat. Photos and voice notes stay on this phone.") },
+            text = { Text("Your data stays in your home. Photos and voice notes stay on this phone.") },
             confirmButton = { TextButton(onClick = { confirmSignOut = false; vm.stopSync(); scope.launch { GoogleSignIn.signOut(activity) } }) { Text("Sign out") } },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
         )
     }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Leave ${f.name}?") },
+            text = { Text("You'll stop seeing this home's expenses and duties. Settle up first: your balances stay with the others. You can rejoin with an invite code.") },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; vm.leaveHome() }) { Text("Leave", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmDelete) {
+        var typed by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete your account?") },
+            text = {
+                Column {
+                    Text("This removes you from ${f.name} and permanently deletes your personal ledger, budgets, goals and accounts. Shared expenses stay, because others' balances depend on them. This can't be undone.")
+                    VSpace()
+                    SoftField(typed, { typed = it }, label = { Text("Type DELETE to confirm") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; vm.deleteAccount { scope.launch { GoogleSignIn.signOut(activity) } } }, enabled = typed.trim() == "DELETE") {
+                    Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { u ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${vm.name(u)}?") },
+            text = { Text("They'll lose access to this home. Their past expenses and balances stay.") },
+            confirmButton = { TextButton(onClick = { vm.removeMember(u); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+    editingCategory?.let { c -> CategoryDialog(c, onSave = { vm.saveHomeCategory(it) { editingCategory = null } }, onDelete = { vm.deleteHomeCategory(c); editingCategory = null }, onDismiss = { editingCategory = null }) }
+}
+
+/** Add or edit a category: name and icon. Shared by home and personal categories. */
+@Composable
+fun CategoryDialog(c: Category, onSave: (Category) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(c.name) }
+    var icon by remember { mutableStateOf(c.icon) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (c.id.isEmpty()) "Add category" else "Edit ${c.name}") },
+        text = {
+            Column {
+                SoftField(name, { name = it.take(Limits.CATEGORY); error = null }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                VSpace()
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    CATEGORY_ICONS.forEach { ic ->
+                        FilterChip(
+                            selected = ic == icon, onClick = { icon = ic }, label = { Icon(categoryIcon(ic), ic, Modifier.size(20.dp)) },
+                            shape = CircleShape, border = null, colors = softChipColors(),
+                        )
+                    }
+                }
+                ErrorText(error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val err = Validate.name(name, "category")
+                if (err != null) { error = err; return@TextButton }
+                onSave(c.copy(name = name.trim(), icon = icon))
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null && c.id.isNotEmpty()) TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }

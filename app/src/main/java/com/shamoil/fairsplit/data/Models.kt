@@ -32,6 +32,8 @@ data class Member(
     val colorIndex: Int,
     val role: String, // ADMIN | MEMBER
     val joinedAt: Long,
+    /** Profile picture: a small sanitized WebP, base64. Empty = show initials. */
+    val photo: String = "",
 ) {
     val initials: String
         get() = name.split(" ").filter { it.isNotBlank() }.take(2)

@@ -8,6 +8,9 @@ import kotlin.math.roundToLong
 object Money {
     private val fmt = NumberFormat.getIntegerInstance(Locale.US)
 
+    /** Symbol for the home's currency; set when the home loads. */
+    @Volatile var symbol: String = "Rs"
+
     /** 123456 paisa -> "Rs 1,234.56"; whole rupees drop the decimals. */
     fun format(paisa: Long, signed: Boolean = false): String {
         val sign = when {
@@ -18,7 +21,7 @@ object Money {
         val a = abs(paisa)
         val rupees = fmt.format(a / 100)
         val p = a % 100
-        return if (p == 0L) "${sign}Rs $rupees" else "${sign}Rs $rupees.${p.toString().padStart(2, '0')}"
+        return if (p == 0L) "$sign$symbol $rupees" else "$sign$symbol $rupees.${p.toString().padStart(2, '0')}"
     }
 
     /** "1,234.5" -> 123450. Returns null when it isn't a positive number. */

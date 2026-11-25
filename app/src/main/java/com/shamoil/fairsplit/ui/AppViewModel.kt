@@ -24,6 +24,12 @@ import com.shamoil.fairsplit.data.Settlement
 import com.shamoil.fairsplit.data.SettlementStatus
 import com.shamoil.fairsplit.data.UserProfile
 import com.shamoil.fairsplit.data.DutyLog
+import com.shamoil.fairsplit.data.CURRENCIES
+import com.shamoil.fairsplit.data.Category
+import com.shamoil.fairsplit.data.DEFAULT_CATEGORIES
+import com.shamoil.fairsplit.domain.Money
+import com.shamoil.fairsplit.media.ImageSanitizer
+import kotlinx.coroutines.tasks.await
 import com.shamoil.fairsplit.data.DutyType
 import com.shamoil.fairsplit.domain.Balances
 import com.shamoil.fairsplit.domain.Duty
@@ -218,6 +224,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val excuses: StateFlow<List<Excuse>> = perFlat(emptyList()) { repo.excuses(it) }
     val advances: StateFlow<List<Advance>> = perFlat(emptyList()) { repo.advances(it) }
     val activity: StateFlow<List<Activity>> = perFlat(emptyList()) { repo.activity(it) }
+
+    /** Home categories: built-ins plus the home's own. */
+    private val homeCustom: StateFlow<List<Category>> = perFlat(emptyList()) { repo.categories(it, null) }
+    val homeCategories: StateFlow<List<Category>> = homeCustom.map { custom ->
+        DEFAULT_CATEGORIES + custom.filter { c -> DEFAULT_CATEGORIES.none { it.name.equals(c.name, true) } }
+    }.state(DEFAULT_CATEGORIES)
+
+    init {
+        // Money shows in the home's currency everywhere.
+        viewModelScope.launch {
+            flat.collect { f -> Money.symbol = CURRENCIES.firstOrNull { it.first == f?.currency }?.second ?: "Rs" }
+        }
+        // First time in a home without a profile picture: copy the Google account photo, if any.
+        viewModelScope.launch {
+            combine(session, members) { s, m -> s to m }.collect { (s, m) ->
+                if (s is Session.Ready && !googlePhotoTried) {
+                    val mine = m.firstOrNull { it.uid == s.uid } ?: return@collect
+                    googlePhotoTried = true
+                    if (mine.photo.isEmpty()) copyGooglePhoto(s)
+                }
+            }
+        }
+    }
+    private var googlePhotoTried = false
+
+    private suspend fun copyGooglePhoto(s: Session.Ready) {
+        val url = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() ?: return
+        val b64 = withContext(Dispatchers.IO) {
+            try { ImageSanitizer.fetchGooglePhoto(url)?.let { ImageSanitizer.toAvatar(it) } } catch (e: Exception) { null }
+        } ?: return
+        try { repo.setPhoto(s.flat.id, s.uid, b64) } catch (_: Exception) {}
+    }
 
     val media: StateFlow<Map<String, MediaMeta>> = combine(flatId, uid) { f, u -> f to u }
         .flatMapLatest { (f, u) -> if (f == null || u == null) flowOf(emptyList()) else repo.media(f, u) }
@@ -432,6 +470,99 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(values: Map<String, Any>) {
         val s = ready() ?: return
         launchAction("Settings saved") { repo.updateFlatSettings(s.flat.id, values) }
+    }
+
+    /** Picks a new profile picture: decoded, checked and re-encoded before it's stored. */
+    fun setPhoto(context: Context, uri: Uri) {
+        val s = ready() ?: return
+        if (!rateLimit("photo", 5_000)) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { ImageSanitizer.readCapped(it) }
+                        ?: throw ImageSanitizer.RejectedImage("Couldn't open that picture.")
+                    Result.success(ImageSanitizer.toAvatar(bytes))
+                } catch (e: Exception) { Result.failure(e) }
+            }
+            result.fold(
+                onSuccess = { b64 -> try { repo.setPhoto(s.flat.id, s.uid, b64); say("Profile picture updated") } catch (e: Exception) { say("Couldn't save the picture") } },
+                onFailure = { say(it.message ?: "Couldn't use that picture") },
+            )
+        }
+    }
+
+    fun removePhoto() {
+        val s = ready() ?: return
+        launchAction("Profile picture removed") { repo.setPhoto(s.flat.id, s.uid, "") }
+    }
+
+    fun useGooglePhoto() {
+        val s = ready() ?: return
+        viewModelScope.launch {
+            copyGooglePhoto(s)
+            say(if (FirebaseAuth.getInstance().currentUser?.photoUrl != null) "Using your Google photo" else "Your Google account has no photo")
+        }
+    }
+
+    fun setCurrency(code: String) = updateSettings(mapOf("currency" to code))
+
+    fun saveHomeCategory(c: Category, onDone: () -> Unit = {}) {
+        val s = ready() ?: return
+        launchAction("Category saved") { repo.saveCategory(s.flat.id, null, c); onDone() }
+    }
+
+    fun deleteHomeCategory(c: Category) {
+        val s = ready() ?: return
+        launchAction("Category removed") { repo.deleteCategory(s.flat.id, null, c.id) }
+    }
+
+    fun regenerateInvite() {
+        val s = ready() ?: return
+        if (!rateLimit("invite", 10_000)) return
+        launchAction("New invite code made. The old one no longer works.") { repo.regenerateInvite(s.flat.id, s.flat.inviteCode) }
+    }
+
+    fun removeMember(uid: String) {
+        val s = ready() ?: return
+        if (s.flat.adminId != s.uid || uid == s.uid) return
+        launchAction("${name(uid)} removed") { repo.removeMember(s.flat.id, uid, s.uid) }
+    }
+
+    fun leaveHome() {
+        val s = ready() ?: return
+        stopSync()
+        launchAction("You left ${s.flat.name}") { repo.leaveFlat(s.flat.id, s.uid, s.flat) }
+    }
+
+    /**
+     * Deletes the account: leaves the home, erases personal data, then deletes the sign-in.
+     * Shared expenses stay in the home, because other people's balances depend on them.
+     */
+    fun deleteAccount(onDone: () -> Unit) {
+        val s = ready() ?: return
+        stopSync()
+        viewModelScope.launch {
+            try {
+                repo.leaveFlat(s.flat.id, s.uid, s.flat)
+                repo.deletePersonalData(s.uid)
+                localMedia.clearAll()
+                FirebaseAuth.getInstance().currentUser?.delete()?.await()
+                onDone()
+            } catch (e: Exception) {
+                say("Your data was removed. To finish deleting the sign-in, sign out, sign in again and retry.")
+                FirebaseAuth.getInstance().signOut()
+            }
+        }
+    }
+
+    // Simple per-action throttle so repeated taps can't flood the database.
+    private val lastAction = mutableMapOf<String, Long>()
+    private fun rateLimit(key: String, gapMs: Long): Boolean {
+        val now = System.currentTimeMillis()
+        val last = lastAction[key] ?: 0L
+        if (now - last < gapMs) { say("Please wait a moment and try again"); return false }
+        lastAction[key] = now
+        return true
     }
 
     fun rename(newName: String) {

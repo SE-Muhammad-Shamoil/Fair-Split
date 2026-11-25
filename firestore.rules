@@ -63,7 +63,12 @@ service cloud.firestore {
       match /members/{uid} {
         allow read: if isMember(f);
         allow create: if me() == uid && isMemberAfter(f);
-        allow update: if (me() == uid && onlyChanges(['name'])) || isAdmin(f);
+        // You can change your own name and photo; both are type- and size-checked.
+        allow update: if (me() == uid && onlyChanges(['name', 'photo'])
+            && request.resource.data.name is string && request.resource.data.name.size() <= 40
+            && (!('photo' in request.resource.data)
+                || (request.resource.data.photo is string && request.resource.data.photo.size() <= 50000)))
+          || isAdmin(f);
         allow delete: if isAdmin(f) || me() == uid;
       }
 

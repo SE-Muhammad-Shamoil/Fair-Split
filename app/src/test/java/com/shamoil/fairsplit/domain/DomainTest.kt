@@ -156,3 +156,77 @@ class DutyTest {
         assertEquals("old", slots[1].advanceId)
     }
 }
+
+class PairwiseAndValidationTest {
+    private fun exp(payers: Map<String, Long>, shares: Map<String, Long>) =
+        com.shamoil.fairsplit.data.Expense("x", "t", payers.values.sum(), "Other", 0, "", payers, shares, "EQUAL", emptyList(), "a", 0)
+
+    @Test fun pairwiseMatchesNetTotals() {
+        val e = listOf(
+            exp(mapOf("a" to 3000), mapOf("a" to 1000, "b" to 1000, "c" to 1000)),
+            exp(mapOf("b" to 600), mapOf("a" to 300, "c" to 300)),
+            exp(mapOf("a" to 500, "c" to 500), mapOf("a" to 333, "b" to 333, "c" to 334)),
+        )
+        val net = Balances.net(e, emptyList())
+        val pw = Balances.pairwise(e, emptyList())
+        val fromPairs = mutableMapOf<String, Long>()
+        pw.forEach { fromPairs[it.to] = (fromPairs[it.to] ?: 0) + it.amount; fromPairs[it.from] = (fromPairs[it.from] ?: 0) - it.amount }
+        net.forEach { (k, v) -> assertEquals("person $k", v, fromPairs[k] ?: 0L) }
+    }
+
+    @Test fun pairwiseNetsOppositeDebts() {
+        val e = listOf(exp(mapOf("a" to 1000), mapOf("b" to 1000)), exp(mapOf("b" to 400), mapOf("a" to 400)))
+        assertEquals(listOf(Transfer("b", "a", 600)), Balances.pairwise(e, emptyList()))
+    }
+
+    @Test fun confirmedSettlementClearsPairwiseDebt() {
+        val e = listOf(exp(mapOf("a" to 1000), mapOf("b" to 1000)))
+        val s = listOf(com.shamoil.fairsplit.data.Settlement("1", "b", "a", 1000, "cash", com.shamoil.fairsplit.data.SettlementStatus.CONFIRMED, "", emptyList(), 0))
+        assertEquals(emptyList<Transfer>(), Balances.pairwise(e, s))
+    }
+
+    @Test fun simplifyNeverNeedsMoreTransfersThanPeopleMinusOne() {
+        val net = mapOf("a" to 500L, "b" to -200L, "c" to -100L, "d" to -200L)
+        val t = Balances.simplify(net)
+        assertTrue(t.size <= 3)
+        assertEquals(500L, t.sumOf { it.amount })
+    }
+
+    @Test fun myImpactLentAndBorrowed() {
+        val e = exp(mapOf("a" to 900), mapOf("a" to 300, "b" to 300, "c" to 300))
+        assertEquals(600L, Balances.myImpact(e, "a"))
+        assertEquals(-300L, Balances.myImpact(e, "b"))
+        assertEquals(0L, Balances.myImpact(e, "z"))
+    }
+
+    @Test fun cleanStripsControlAndBidiCharacters() {
+        assertEquals("Rent paid", Validate.clean("  Rent‮   paid\u0007 "))
+        assertEquals("a\nb", Validate.clean("a\n\u0000b", keepNewlines = true))
+    }
+
+    @Test fun nameRules() {
+        assertEquals("Enter a name", Validate.name("   "))
+        assertTrue(Validate.name("x".repeat(41)) != null)
+        assertTrue(Validate.name("<script>") != null)
+        assertEquals(null, Validate.name("Ali Khan"))
+    }
+
+    @Test fun amountRules() {
+        assertTrue(Validate.amount(0) != null)
+        assertTrue(Validate.amount(-5) != null)
+        assertTrue(Validate.amount(Limits.MAX_AMOUNT + 1) != null)
+        assertEquals(null, Validate.amount(100))
+    }
+
+    @Test fun csvCellsCannotRunFormulas() {
+        assertEquals("\"'=HYPERLINK(1)\"", Validate.csvCell("=HYPERLINK(1)"))
+        assertEquals("\"say \"\"hi\"\"\"", Validate.csvCell("say \"hi\""))
+        assertEquals("\"'+92\"", Validate.csvCell("+92"))
+    }
+
+    @Test fun inviteCodeFormat() {
+        assertTrue(Validate.inviteCode("TPDVNA"))
+        assertTrue(!Validate.inviteCode("TPDV0A"))
+        assertTrue(!Validate.inviteCode("abc"))
+    }
+}

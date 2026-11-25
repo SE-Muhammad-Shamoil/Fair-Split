@@ -1,6 +1,14 @@
 package com.shamoil.fairsplit.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import com.shamoil.fairsplit.ui.components.softChipColors
+import com.shamoil.fairsplit.ui.components.SoftField
+import com.shamoil.fairsplit.domain.Limits
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -182,7 +190,7 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     LedgerKind.PAIR -> {
                         val others = members.filter { it.uid != me }
                         if (others.isEmpty()) item {
-                            EmptyState("No flatmates yet", "Once flatmates join, each one gets a private 1-on-1 ledger with you here.")
+                            EmptyState("Nobody else here yet", "Once others join your home, each one gets a private 1-on-1 ledger with you here.")
                         }
                         itemsIndexed(others, key = { _, m -> "p" + m.uid }) { i, m ->
                             val bal = pairLedgers[PairLedger.keyOf(me, m.uid)]?.net?.get(me) ?: 0L
@@ -231,7 +239,7 @@ private fun KindIntro(kind: LedgerKind) {
                 Caption(
                     when (kind) {
                         LedgerKind.GROUP -> "Shared costs like rent, bills or the kitchen, split between the group's members."
-                        LedgerKind.PAIR -> "Loans and favours between you and one flatmate. The others can't see these."
+                        LedgerKind.PAIR -> "Loans and favours between you and one person. Nobody else can see these."
                         LedgerKind.MINE -> "Your own spending, for your records. Nobody else can see it."
                     },
                     color = fg,
@@ -249,11 +257,24 @@ private fun BalanceColumn(bal: Long) {
     }
 }
 
-/** One expense: category badge, title, who paid, amount, and what it means for me. */
+private val monthHeader = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.US)
+private val dayNum = java.text.SimpleDateFormat("d", java.util.Locale.US)
+private val monShort = java.text.SimpleDateFormat("MMM", java.util.Locale.US)
+
+/**
+ * One expense, Splitwise-style: date block, category icon, title, who paid, and on the right what
+ * it means for you ("you lent" / "you borrowed" / "not involved").
+ */
 @Composable
 fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val status = LocalStatus.current
     AppCard(modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Caption(monShort.format(java.util.Date(e.date)))
+                Text(dayNum.format(java.util.Date(e.date)), style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.width(Space.sm))
             IconBadge(
                 if (e.kind == ExpenseKind.DUTY_COVER) Icons.Filled.Wallet else categoryIcon(e.category),
                 container = MaterialTheme.colorScheme.surfaceContainerHigh, tint = MaterialTheme.colorScheme.primary,
@@ -263,8 +284,8 @@ fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifie
                 Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 val payer = e.payers.keys.singleOrNull()
                 Caption(
-                    fmtDay(e.date) + if (ref is LedgerRef.Personal) " · ${e.category}"
-                    else " · " + (if (payer != null) "${vm.name(payer)} paid" else "${e.payers.size} paid")
+                    if (ref is LedgerRef.Personal) e.category
+                    else (if (payer != null) "${vm.name(payer)} paid ${Money.format(e.amount)}" else "${e.payers.size} people paid ${Money.format(e.amount)}")
                 )
             }
             if (e.attachments.isNotEmpty()) {
@@ -272,19 +293,34 @@ fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifie
                 Spacer(Modifier.width(Space.xs))
             }
             Column(horizontalAlignment = Alignment.End) {
-                MoneyText(e.amount, style = MaterialTheme.typography.titleSmall)
-                if (ref !is LedgerRef.Personal) {
-                    val mineNet = (e.payers[me] ?: 0) - (e.shares[me] ?: 0)
-                    if (mineNet != 0L) MoneyText(mineNet, signed = true, colored = true, style = MaterialTheme.typography.bodySmall)
+                if (ref is LedgerRef.Personal) {
+                    MoneyText(e.amount, style = MaterialTheme.typography.titleSmall)
+                } else {
+                    val impact = Balances.myImpact(e, me)
+                    when {
+                        impact > 0 -> { Caption("you lent", color = status.positive); MoneyText(impact, style = MaterialTheme.typography.titleSmall, plainColor = status.positive) }
+                        impact < 0 -> { Caption("you borrowed", color = status.warning); MoneyText(-impact, style = MaterialTheme.typography.titleSmall, plainColor = status.warning) }
+                        else -> Caption("not involved")
+                    }
                 }
             }
         }
     }
 }
 
+/** A friendly reminder to share in WhatsApp or anywhere: no pressure, just the number. */
+fun remind(context: android.content.Context, name: String, amount: Long, where: String) {
+    val text = "Hi $name, a gentle reminder from FairSplit: you owe me ${Money.format(amount)} for $where. Thanks!"
+    context.startActivity(android.content.Intent.createChooser(
+        android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text),
+        "Send a reminder",
+    ))
+}
+
 /** One ledger: group, 1-on-1 or personal. Opens with a header in that kind's colour. */
 @Composable
 fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
     val uid by vm.uid.collectAsState()
     val flat by vm.flat.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -293,6 +329,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     val data by vm.ledger(ref).collectAsState()
     val me = uid ?: return
     val f = flat ?: return
+    val status = LocalStatus.current
 
     val group = (ref as? LedgerRef.Group)?.let { r -> groups.firstOrNull { it.id == r.groupId } }
     val kind = when (ref) {
@@ -310,10 +347,23 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
         is LedgerRef.Pair -> ref.pairKey.split("_")
         is LedgerRef.Personal -> listOf(me)
     }
-    val month = data.expenses.filter { it.date >= monthStart() }
     val net = data.net
-    val transfers = Balances.simplify(net)
+    val simplify = group?.simplifyDebts ?: true
+    val debts = if (simplify) Balances.simplify(net) else Balances.pairwise(data.expenses, data.settlements)
+    val mine = debts.filter { it.from == me || it.to == me }
+    val others = debts.filter { it.from != me && it.to != me }
     val (kindBg, kindFg) = kind.colors()
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var showOthers by rememberSaveable { mutableStateOf(false) }
+    val usedCategories = data.expenses.map { it.category }.distinct().sorted()
+    val filtered = data.expenses.filter { e ->
+        (categoryFilter == null || e.category == categoryFilter) &&
+            (query.isBlank() || e.title.contains(query, true) || e.note.contains(query, true) || e.category.contains(query, true))
+    }
+    val byMonth = filtered.groupBy { monthHeader.format(java.util.Date(it.date)) }
+    val month = data.expenses.filter { it.date >= monthStart() }
 
     ScreenScaffold(
         title = title, onBack = nav::back, snackbar = snackbar,
@@ -334,23 +384,22 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                     LedgerTag(
                         onKindColour = true,
                         kind = kind,
-                        text =
-                        when (ref) {
+                        text = when (ref) {
                             is LedgerRef.Group -> "Group ledger · ${plural(people.size, "person", "people")}"
                             is LedgerRef.Pair -> "1-on-1 ledger · only you two"
                             is LedgerRef.Personal -> "Private · only you"
                         },
                     )
                     VSpace(Space.md)
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Column(Modifier.weight(1f)) {
-                            Caption("This month", color = kindFg)
-                            MoneyText(month.sumOf { it.amount }, style = MaterialTheme.typography.headlineMedium, plainColor = kindFg, animate = true)
-                        }
-                        if (ref !is LedgerRef.Personal) Column(horizontalAlignment = Alignment.End) {
-                            Caption("Your balance", color = kindFg)
-                            MoneyText(net[me] ?: 0, signed = true, style = MaterialTheme.typography.titleMedium, plainColor = kindFg, animate = true)
-                        }
+                    if (ref is LedgerRef.Personal) {
+                        Caption("This month", color = kindFg)
+                        MoneyText(month.sumOf { it.amount }, style = MaterialTheme.typography.headlineMedium, plainColor = kindFg, animate = true)
+                    } else {
+                        val myNet = net[me] ?: 0L
+                        Caption(when { myNet > 0 -> "You are owed"; myNet < 0 -> "You owe"; else -> "You're all settled" }, color = kindFg)
+                        MoneyText(kotlin.math.abs(myNet), style = MaterialTheme.typography.headlineMedium, plainColor = kindFg, animate = true)
+                        VSpace(Space.xs)
+                        Caption("${Money.format(month.sumOf { it.amount })} spent this month · your share ${Money.format(Balances.myShare(month, me))}", color = kindFg)
                     }
                     if (ref is LedgerRef.Group && people.size > 1) {
                         VSpace(Space.md)
@@ -361,24 +410,39 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
 
             if (ref !is LedgerRef.Personal) {
                 item {
-                    if (transfers.isEmpty()) {
+                    if (debts.isEmpty()) {
                         Row2(
-                            { IconText(Icons.Filled.CheckCircle, "All settled", color = LocalStatus.current.positive, style = MaterialTheme.typography.labelLarge) },
+                            { IconText(Icons.Filled.CheckCircle, "All settled", color = status.positive, style = MaterialTheme.typography.labelLarge) },
                             { TextButton(onClick = { nav.settle(ref) }) { Text("Record a payment") } },
                         )
                     } else {
-                        AppCard(container = LocalStatus.current.warningBg) {
-                            Text("Settle up", style = MaterialTheme.typography.titleSmall, color = LocalStatus.current.warning)
-                            Caption("The fewest payments that clear everyone", color = LocalStatus.current.warning)
-                            VSpace(Space.xs)
-                            transfers.forEach { t ->
-                                Row2(
-                                    { Text("${vm.name(t.from)} → ${vm.name(t.to)}", style = MaterialTheme.typography.bodyMedium, color = LocalStatus.current.warning) },
-                                    {
-                                        MoneyText(t.amount, plainColor = LocalStatus.current.warning)
-                                        if (t.from == me || t.to == me) TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { Text("Record") }
-                                    },
-                                )
+                        AppCard {
+                            Row2({ Text("Balances", style = MaterialTheme.typography.titleSmall) }, {
+                                Caption(if (simplify) "simplified" else "every debt")
+                            })
+                            mine.forEach { t ->
+                                val owesMe = t.to == me
+                                val other = if (owesMe) t.from else t.to
+                                Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                                    Avatar(vm.member(other), 32.dp)
+                                    Spacer(Modifier.width(Space.md))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(if (owesMe) "${vm.name(other)} owes you" else "You owe ${vm.name(other)}", style = MaterialTheme.typography.bodyMedium)
+                                        MoneyText(t.amount, style = MaterialTheme.typography.titleSmall, plainColor = if (owesMe) status.positive else status.warning)
+                                    }
+                                    if (owesMe) TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }) { Text("Remind") }
+                                    TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { Text("Settle") }
+                                }
+                            }
+                            if (others.isNotEmpty()) {
+                                TextButton(onClick = { showOthers = !showOthers }) { Text(if (showOthers) "Hide others' balances" else "Show others' balances (${others.size})") }
+                                AnimatedVisibility(showOthers) {
+                                    Column {
+                                        others.forEach { t ->
+                                            Row2({ Caption("${vm.name(t.from)} owes ${vm.name(t.to)}") }, { MoneyText(t.amount, style = MaterialTheme.typography.bodySmall) })
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -400,25 +464,55 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 }
             }
 
-            item { SectionLabel("Expenses") }
+            if (data.expenses.size > 3) {
+                item {
+                    SoftField(
+                        query, { query = it.take(Limits.TITLE) }, placeholder = { Text("Search expenses") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (usedCategories.size > 1) {
+                        VSpace(Space.sm)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            item {
+                                FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("All") }, shape = CircleShape, border = null, colors = softChipColors())
+                            }
+                            items(usedCategories) { c ->
+                                FilterChip(
+                                    selected = categoryFilter == c, onClick = { categoryFilter = if (categoryFilter == c) null else c },
+                                    label = { Text(c) }, leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(16.dp)) },
+                                    shape = CircleShape, border = null, colors = softChipColors(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (data.expenses.isEmpty()) item {
                 EmptyState("Add the first expense", "Tap Add expense to record a bill, a grocery run or anything else.")
+            } else if (filtered.isEmpty()) item {
+                EmptyState("No matches", "Try another word or category.")
             }
-            itemsIndexed(data.expenses, key = { _, e -> "e" + e.id }) { i, e ->
-                ExpenseRow(vm, e, ref, me, Modifier.appear(i + 1).animateItem()) { nav.expense(ref, e.id) }
+            byMonth.forEach { (monthName, list) ->
+                item(key = "m$monthName") {
+                    Row2({ SectionLabel(monthName) }, { Caption(Money.format(list.sumOf { it.amount })) })
+                }
+                itemsIndexed(list, key = { _, e -> "e" + e.id }) { i, e ->
+                    ExpenseRow(vm, e, ref, me, Modifier.appear(i + 1).animateItem()) { nav.expense(ref, e.id) }
+                }
             }
 
             if (group != null && group.buyoutEnabled) {
-                val mine = advances.filter { it.groupId == group.id }
+                val fund = advances.filter { it.groupId == group.id }
                 item {
                     AppCard {
                         Row2({ IconText(Icons.Filled.Wallet, "Duty fund", style = MaterialTheme.typography.titleSmall) }, {
                             Pill("Held by ${vm.name(group.fundHolderId)}", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                         })
-                        if (mine.isEmpty()) Caption("No advances yet.")
-                        mine.sortedByDescending { it.createdAt }.forEach { a ->
-                            Row2({ Text("${vm.name(a.buyerId)}'s advance", style = MaterialTheme.typography.bodyMedium) }, { Caption("${a.remaining} of ${a.slots} slots left") })
-                            Caption("${Money.format(a.amount)} · ${Money.format(a.perSlot)} per slot · carried forward")
+                        if (fund.isEmpty()) Caption("No advances yet.")
+                        fund.sortedByDescending { it.createdAt }.forEach { a ->
+                            Row2({ Text("${vm.name(a.buyerId)}'s advance", style = MaterialTheme.typography.bodyMedium) }, { Caption("${a.remaining} of ${a.slots} turns left") })
+                            Caption("${Money.format(a.amount)} · ${Money.format(a.perSlot)} per turn · carried forward")
                         }
                         TextButton(onClick = { nav.buyout(group.id) }) { Text("Pay an advance") }
                     }
@@ -426,10 +520,6 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             }
 
             if (ref !is LedgerRef.Personal) {
-                item { SectionLabel("Balances") }
-                items(people, key = { "b$it" }) { p ->
-                    MemberRow(vm.member(p), subtitle = balanceLabel(net[p] ?: 0)) { MoneyText(net[p] ?: 0, signed = true, colored = true) }
-                }
                 val confirmed = data.settlements.filter { it.status == SettlementStatus.CONFIRMED }
                 if (confirmed.isNotEmpty()) {
                     item { SectionLabel("Payments") }

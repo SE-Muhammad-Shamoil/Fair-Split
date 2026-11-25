@@ -443,7 +443,7 @@ fun ExcuseScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState) {
     ScreenScaffold("Request an excuse", onBack = nav::back, snackbar = snackbar, action = FormAction("Send request", error, onClick = ::submit)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Caption(
-                "For long absences of ${f.minExcuseDays} days or more. Once ${f.excuseApprovals} flatmates approve, your fair share " +
+                "For long absences of ${f.minExcuseDays} days or more. Once ${f.excuseApprovals} others approve, your fair share " +
                     "stops growing for those dates. For short trips, mark yourself away instead."
             )
             FilledTonalButton(onClick = { pick = true }) {

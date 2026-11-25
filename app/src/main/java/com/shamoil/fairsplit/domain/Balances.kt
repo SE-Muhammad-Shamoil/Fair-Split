@@ -44,6 +44,39 @@ object Balances {
         return out
     }
 
+    /**
+     * Who owes whom, pair by pair, without simplifying (Splitwise's "simplify debts" off).
+     * Debts come from each expense separately (who was short owes who paid), so they stay
+     * traceable to expenses and add up exactly to the same totals as [net].
+     * Confirmed payments reduce the debt between those two people. Returns only positive debts.
+     */
+    fun pairwise(expenses: List<Expense>, settlements: List<Settlement>): List<Transfer> {
+        val owe = mutableMapOf<kotlin.Pair<String, String>, Long>()
+        fun add(from: String, to: String, amt: Long) {
+            if (from == to || amt == 0L) return
+            owe[from to to] = (owe[from to to] ?: 0L) + amt
+        }
+        for (e in expenses) {
+            // Within one expense, match who's short against who's owed. This is exact to the
+            // paisa on both sides, so pairwise debts always add up to the same totals as net().
+            simplify(net(listOf(e), emptyList())).forEach { add(it.from, it.to, it.amount) }
+        }
+        settlements.filter { it.status == SettlementStatus.CONFIRMED }.forEach { add(it.to, it.from, it.amount) }
+        val out = mutableListOf<Transfer>()
+        val seen = mutableSetOf<kotlin.Pair<String, String>>()
+        for ((k, v) in owe) {
+            val (a, b) = k
+            if (a to b in seen || b to a in seen) continue
+            seen += a to b
+            val net = v - (owe[b to a] ?: 0L)
+            if (net > 0) out += Transfer(a, b, net) else if (net < 0) out += Transfer(b, a, -net)
+        }
+        return out.sortedWith(compareByDescending<Transfer> { it.amount }.thenBy { it.from }.thenBy { it.to })
+    }
+
+    /** What [me] lent (+) or borrowed (−) on one expense. */
+    fun myImpact(e: Expense, me: String): Long = (e.payers[me] ?: 0L) - (e.shares[me] ?: 0L)
+
     /** What [me] spends in total on this ledger: their own shares. */
     fun myShare(expenses: List<Expense>, me: String): Long = expenses.sumOf { it.shares[me] ?: 0 }
 }

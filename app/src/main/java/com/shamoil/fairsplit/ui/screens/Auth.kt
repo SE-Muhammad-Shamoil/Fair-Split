@@ -58,7 +58,7 @@ fun SignInScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             AppLogo(Modifier.bob(Motion.FLOAT_LARGE))
             Text("FairSplit", style = MaterialTheme.typography.headlineMedium)
-            Caption("Flat expenses and water duty, shared fairly.")
+            Caption("Split expenses, share chores and budget your own money.")
             VSpace(Space.lg)
             Button(
                 onClick = {
@@ -85,16 +85,16 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Space.xl),
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Text("Set up your flat", style = MaterialTheme.typography.headlineSmall)
+        Text("Set up your home", style = MaterialTheme.typography.headlineSmall)
         Caption("Signed in as ${session.email}")
         SoftField(
             name, { name = it }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         )
 
-        SectionLabel("Join your flatmates")
+        SectionLabel("Join someone's home")
         AppCard {
-            Caption("Ask whoever set up the flat for the 6-letter invite code. It's in their Settings.")
+            Caption("Ask whoever set it up for the 6-letter invite code. It's in their Settings.")
             VSpace()
             SoftField(
                 code, { code = it.uppercase().take(6) }, label = { Text("Invite code") }, singleLine = true,
@@ -111,13 +111,13 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
                     vm.joinFlat(name.trim(), code) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Join flat") }
+            ) { Text("Join home") }
         }
 
-        SectionLabel("Or start a new flat")
+        SectionLabel("Or start a new home")
         AppCard {
             SoftField(
-                flatName, { flatName = it }, label = { Text("Flat name") }, placeholder = { Text("Flat 4B") },
+                flatName, { flatName = it }, label = { Text("Home name") }, placeholder = { Text("Flat 4B, The Khans, Goa trip") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             )
@@ -126,12 +126,12 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
                 onClick = {
                     error = null
                     if (name.isBlank()) { error = "Enter your name"; return@FilledTonalButton }
-                    if (flatName.isBlank()) { error = "Enter a flat name"; return@FilledTonalButton }
+                    if (flatName.isBlank()) { error = "Enter a home name"; return@FilledTonalButton }
                     busy = true
                     vm.createFlat(name.trim(), flatName.trim()) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Create flat") }
+            ) { Text("Create home") }
             Caption("You'll be the admin and get an invite code to share.")
         }
         ErrorText(error)

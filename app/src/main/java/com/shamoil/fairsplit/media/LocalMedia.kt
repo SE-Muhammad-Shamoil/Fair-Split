@@ -80,6 +80,14 @@ class LocalMedia(private val context: Context) :
         _available.value = _available.value - id
     }
 
+    /** Removes every stored file and the index (used when deleting the account). */
+    @Synchronized
+    fun clearAll() {
+        dir.listFiles()?.forEach { it.delete() }
+        writableDatabase.delete("media", null, null)
+        _available.value = emptySet()
+    }
+
     fun totalBytes(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
 
     fun tempFile(suffix: String): File = File.createTempFile("tmp", suffix, context.cacheDir)

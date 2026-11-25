@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wallet
-import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -67,14 +67,14 @@ private data class TourPage(val icon: ImageVector, val title: String, val body: 
 private val pages = listOf(
     TourPage(
         Icons.Filled.MenuBook, "Welcome to FairSplit",
-        "Your flat's shared money and water duty, in one place.",
+        "Shared money, chores and your own budget, in one place. For flats, families, couples and trips.",
         listOf("Everyone sees the same numbers", "Works offline and catches up when you're back online"),
     ),
     TourPage(
         Icons.AutoMirrored.Filled.ReceiptLong, "Split any expense",
         "Add a bill once and the app works out who owes what.",
         listOf(
-            "Groups for shared costs, like Flat Main or Kitchen",
+            "Groups for shared costs, like Rent or Kitchen",
             "1-on-1 ledgers for anything between two people",
             "A personal ledger for your own spending, only you see it",
             "Split equally, by amount, by %, by shares or item by item",
@@ -86,11 +86,11 @@ private val pages = listOf(
         listOf("Tap Record on a suggested payment", "The person who received it confirms, then it counts"),
     ),
     TourPage(
-        Icons.Filled.WaterDrop, "Fair water duty",
-        "No fixed rota. When water is needed, anyone taps Water needed.",
+        Icons.Filled.Checklist, "Fair duties",
+        "Set up the chores you share, like trash or dishes. Each one keeps its own fair rotation.",
         listOf(
-            "The two available people furthest behind are asked",
-            "Not available? Tap it and the next person is asked",
+            "FairSplit shows who's up next for each duty",
+            "When it's done, tap Mark done and pick who did it",
             "Being away still counts. For long trips, request an excuse",
         ),
     ),
@@ -104,12 +104,12 @@ private val pages = listOf(
         "Attach a receipt or record a quick voice note to any expense, payment or duty.",
         listOf(
             "They stay on your phones, not in the cloud",
-            "They copy over Bluetooth or Wi-Fi when flatmates are near each other with the app open",
+            "They copy over Bluetooth or Wi-Fi when you're near each other with the app open",
         ),
     ),
     TourPage(
-        Icons.Filled.GroupAdd, "Invite your flatmates",
-        "Share your flat's invite code. Once they join, everything is shared.",
+        Icons.Filled.GroupAdd, "Invite your people",
+        "Share your home's invite code. Once they join, everything is shared.",
         emptyList(),
     ),
 )
@@ -117,7 +117,7 @@ private val pages = listOf(
 fun shareInvite(context: Context, flat: Flat) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "Join our flat \"${flat.name}\" on FairSplit. Invite code: ${flat.inviteCode}")
+        putExtra(Intent.EXTRA_TEXT, "Join \"${flat.name}\" on FairSplit to share expenses and chores. Invite code: ${flat.inviteCode}\nGet the app: https://github.com/SE-Muhammad-Shamoil/fairsplit-releases/releases/latest/download/fairsplit.apk")
     }
     context.startActivity(Intent.createChooser(send, "Share invite code"))
 }

@@ -120,7 +120,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppCard(Modifier.weight(1f).appear(0)) {
-                    Caption("Flat spend")
+                    Caption("Home spend")
                     MoneyText(flatSpend, style = MaterialTheme.typography.titleMedium, animate = true)
                     if (lastFlatSpend > 0) {
                         val pct = ((flatSpend - lastFlatSpend) * 100 / lastFlatSpend).toInt()

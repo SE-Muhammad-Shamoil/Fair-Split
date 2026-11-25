@@ -118,6 +118,11 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         db.document("users/$uid").set(mapOf("name" to name), SetOptions.merge()).done()
     }
 
+    /** Stores a sanitized avatar (or "" to remove it). */
+    suspend fun setPhoto(flatId: String, uid: String, photo: String) {
+        db.document("flats/$flatId/members/$uid").update("photo", photo).done()
+    }
+
     suspend fun nearbySecret(flatId: String): String? =
         try { db.document("flats/$flatId/private/nearby").get().await().getString("secret") } catch (e: Exception) { null }
 

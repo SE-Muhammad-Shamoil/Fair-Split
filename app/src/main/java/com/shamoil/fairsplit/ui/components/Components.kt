@@ -3,6 +3,7 @@ package com.shamoil.fairsplit.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.shamoil.fairsplit.R
@@ -19,6 +20,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Money
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
@@ -204,6 +219,15 @@ fun Caption(
 fun Avatar(member: Member?, size: Dp = 32.dp) {
     val colors = LocalStatus.current.members
     val (bg, fg) = colors[(member?.colorIndex ?: 0).mod(colors.size)]
+    val photo = member?.photo.orEmpty()
+    val bmp = remember(photo) { if (photo.isEmpty()) null else com.shamoil.fairsplit.media.ImageSanitizer.decodeAvatar(photo) }
+    if (bmp != null) {
+        Image(
+            bmp.asImageBitmap(), member?.name, Modifier.size(size).clip(CircleShape).background(bg),
+            contentScale = ContentScale.Crop,
+        )
+        return
+    }
     Box(
         Modifier.size(size).clip(CircleShape).background(bg),
         contentAlignment = Alignment.Center,
@@ -334,7 +358,7 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
 }
 
 @Composable
-fun Loading(text: String = "Loading your flat…") {
+fun Loading(text: String = "Loading your home…") {
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -481,7 +505,7 @@ fun SoftField(
 /** The three kinds of ledger, each with its own colour, icon and plain meaning, used everywhere. */
 enum class LedgerKind(val title: String, val meaning: String, val icon: ImageVector) {
     GROUP("Groups", "Shared costs, split between group members", Icons.Filled.Groups),
-    PAIR("1-on-1", "Just between you and one flatmate", Icons.Filled.Handshake),
+    PAIR("1-on-1", "Just between you and one person", Icons.Filled.Handshake),
     MINE("Personal", "Private. Only you can see it", Icons.Filled.Lock),
 }
 
@@ -505,18 +529,38 @@ fun LedgerTag(kind: LedgerKind, text: String = kind.title, onKindColour: Boolean
     ) { IconText(kind.icon, text, color = fg, style = MaterialTheme.typography.labelMedium) }
 }
 
-/** Icon for an expense category, so lists can be scanned at a glance. */
-fun categoryIcon(category: String): ImageVector = when (category) {
-    "Rent" -> Icons.Filled.Home
-    "Electricity" -> Icons.Filled.Bolt
-    "Gas" -> Icons.Filled.LocalFireDepartment
-    "Internet" -> Icons.Filled.Wifi
-    "Groceries" -> Icons.Filled.LocalGroceryStore
-    "Food" -> Icons.Filled.Restaurant
-    "Water" -> Icons.Filled.WaterDrop
-    "Maintenance" -> Icons.Filled.Build
-    "Household" -> Icons.Filled.Chair
-    else -> Icons.Filled.MoreHoriz
+/** Icon for a category. Accepts an icon key ("cart") or a built-in category name ("Groceries"). */
+fun categoryIcon(keyOrName: String): ImageVector {
+    val key = com.shamoil.fairsplit.data.DEFAULT_CATEGORIES.firstOrNull { it.name == keyOrName }?.icon
+        ?: com.shamoil.fairsplit.data.DEFAULT_INCOME_CATEGORIES.firstOrNull { it.name == keyOrName }?.icon
+        ?: keyOrName
+    return when (key) {
+        "home" -> Icons.Filled.Home
+        "bolt" -> Icons.Filled.Bolt
+        "fire" -> Icons.Filled.LocalFireDepartment
+        "wifi" -> Icons.Filled.Wifi
+        "cart" -> Icons.Filled.LocalGroceryStore
+        "food" -> Icons.Filled.Restaurant
+        "water" -> Icons.Filled.WaterDrop
+        "build" -> Icons.Filled.Build
+        "chair" -> Icons.Filled.Chair
+        "car" -> Icons.Filled.DirectionsCar
+        "health" -> Icons.Filled.LocalHospital
+        "shirt" -> Icons.Filled.Checkroom
+        "fun" -> Icons.Filled.SportsEsports
+        "gift" -> Icons.Filled.CardGiftcard
+        "travel" -> Icons.Filled.FlightTakeoff
+        "phone" -> Icons.Filled.PhoneAndroid
+        "edu" -> Icons.Filled.School
+        "pet" -> Icons.Filled.Pets
+        "salary" -> Icons.Filled.Payments
+        "laptop" -> Icons.Filled.Laptop
+        "invest" -> Icons.Filled.TrendingUp
+        "cash" -> Icons.Filled.Money
+        "bank" -> Icons.Filled.AccountBalance
+        "savings" -> Icons.Filled.Savings
+        else -> Icons.Filled.MoreHoriz
+    }
 }
 
 

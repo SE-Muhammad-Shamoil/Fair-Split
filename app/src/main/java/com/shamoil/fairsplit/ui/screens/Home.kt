@@ -92,7 +92,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
             Column(Modifier.appear(0)) {
                 Caption(f.name)
                 Text("Salam, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
-                Caption("Here's your flat today", style = MaterialTheme.typography.bodyLarge)
+                Caption("Here's your home today", style = MaterialTheme.typography.bodyLarge)
             }
         }
 
@@ -102,8 +102,8 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 MoneyText(net, signed = true, style = MaterialTheme.typography.displaySmall, animate = true)
                 Text(
                     when {
-                        net > 0 -> "Flatmates owe you overall"
-                        net < 0 -> "You owe flatmates overall"
+                        net > 0 -> "Others owe you overall"
+                        net < 0 -> "You owe others overall"
                         else -> "You're all settled"
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -138,7 +138,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
 
         if (f.memberIds.size <= 1) item {
             AppCard(Modifier.appear(4), container = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                IconText(Icons.Filled.GroupAdd, "Invite your flatmates", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+                IconText(Icons.Filled.GroupAdd, "Invite people", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
                 VSpace(Space.xs)
                 Caption("Splitting and duties start working once they join.")
                 VSpace()
