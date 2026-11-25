@@ -1,31 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher foreground: an open khata (ledger) with a water drop on its right page.
-     Kept inside the 66dp safe zone so every launcher shape shows all of it. -->
+<!-- FairSplit logo: two people overlapping, with a tick where they meet (shared, settled,
+     duty done). Kept inside the 66dp safe zone so every launcher shape shows all of it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- soft shadow under the book -->
-    <path android:fillColor="#22062A36"
-        android:pathData="M31,75.5 L53,78.5 L55,78.5 L77,75.5 Q78.5,75.3 78.5,74 L78.5,73 L29.5,73 L29.5,74 Q29.5,75.3 31,75.5 Z" />
-    <!-- left page -->
+    <!-- soft shadow -->
+    <path android:fillColor="#1A062A36"
+        android:pathData="M45,57m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <path android:fillColor="#1A062A36"
+        android:pathData="M63,57m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <!-- left person -->
     <path android:fillColor="#FFFFF6E8"
-        android:pathData="M29.5,40.5 Q29.5,35.8 34,36.4 L52,39 Q52.8,39.1 52.8,40 L52.8,75 Q52.8,75.9 52,75.8 L34,73.3 Q29.5,72.7 29.5,68.4 Z" />
-    <!-- right page -->
-    <path android:fillColor="#FFFFF0DC"
-        android:pathData="M78.5,40.5 Q78.5,35.8 74,36.4 L56,39 Q55.2,39.1 55.2,40 L55.2,75 Q55.2,75.9 56,75.8 L74,73.3 Q78.5,72.7 78.5,68.4 Z" />
-    <!-- ledger lines -->
-    <path android:strokeColor="#FF9CCAD8" android:strokeWidth="2.4" android:strokeLineCap="round"
-        android:pathData="M35.5,46.5 L47,48.1 M35.5,53 L47,54.6 M35.5,59.5 L42.5,60.5" />
-    <!-- water drop -->
-    <path android:pathData="M67,44.5 C67,44.5 59.5,53.2 59.5,58.2 A7.5,7.5 0 0,0 74.5,58.2 C74.5,53.2 67,44.5 67,44.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear"
-                android:startX="62" android:startY="46" android:endX="72" android:endY="66"
-                android:startColor="#FF4FB3D3" android:endColor="#FF2A7C9B" />
-        </aapt:attr>
-    </path>
-    <!-- highlight on the drop -->
-    <path android:strokeColor="#CCFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round"
-        android:pathData="M63.6,58.4 A3.6,3.6 0 0,0 66.2,62" />
+        android:pathData="M45,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <!-- right person -->
+    <path android:fillColor="#EBFFD9A8"
+        android:pathData="M63,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <!-- tick where they meet -->
+    <path android:strokeColor="#FF2F7D62" android:strokeWidth="4.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M47.5,54.5 L52.5,59.5 L61,48.5" />
 </vector>

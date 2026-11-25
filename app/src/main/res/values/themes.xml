@@ -1,7 +1,15 @@
 <resources>
-    <style name="Theme.HamaraKhata" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.FairSplit" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/bg</item>
+    </style>
+
+    <!-- Shown while the app starts: brand colour with the animated logo. -->
+    <style name="Theme.FairSplit.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_anim</item>
+        <item name="windowSplashScreenAnimationDuration">850</item>
+        <item name="postSplashScreenTheme">@style/Theme.FairSplit</item>
     </style>
 </resources>

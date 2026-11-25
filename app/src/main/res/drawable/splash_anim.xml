@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash: the two circles slide in from either side and meet, then the tick draws itself. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <group android:name="all" android:pivotX="54" android:pivotY="54">
+                <group android:name="left" android:translateX="-18">
+                    <path android:name="leftCircle" android:fillColor="#FFFFF6E8" android:fillAlpha="0"
+                        android:pathData="M45,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+                </group>
+                <group android:name="right" android:translateX="18">
+                    <path android:name="rightCircle" android:fillColor="#FFFFD9A8" android:fillAlpha="0"
+                        android:pathData="M63,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+                </group>
+                <path android:name="tick" android:strokeColor="#FF2F7D62" android:strokeWidth="4.6"
+                    android:strokeLineCap="round" android:strokeLineJoin="round" android:trimPathEnd="0"
+                    android:pathData="M47.5,54.5 L52.5,59.5 L61,48.5" />
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="left">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateX" android:valueFrom="-18" android:valueTo="0"
+                android:duration="520" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="right">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateX" android:valueFrom="18" android:valueTo="0"
+                android:duration="520" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="leftCircle">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:duration="300" />
+        </aapt:attr>
+    </target>
+    <target android:name="rightCircle">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="0.92" android:duration="300" />
+        </aapt:attr>
+    </target>
+    <target android:name="tick">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
+                android:startOffset="480" android:duration="320" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="all">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0.85" android:valueTo="1"
+                    android:duration="800" android:interpolator="@android:interpolator/overshoot" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0.85" android:valueTo="1"
+                    android:duration="800" android:interpolator="@android:interpolator/overshoot" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

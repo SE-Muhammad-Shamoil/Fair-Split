@@ -20,14 +20,14 @@ gh auth status >/dev/null 2>&1 || { echo "Log in to GitHub first: gh auth login"
 GRADLE=app/build.gradle.kts
 CODE=$(grep -oP 'versionCode = \K[0-9]+' "$GRADLE")
 NEXT=$((CODE + 1))
-NAME="0.1.$NEXT"
+NAME="0.2.$NEXT"
 sed -i "s/versionCode = $CODE/versionCode = $NEXT/; s/versionName = \"[^\"]*\"/versionName = \"$NAME\"/" "$GRADLE"
 echo "Building version $NAME (code $NEXT)…"
 
 ./gradlew -q :app:assembleRelease
 mkdir -p dist && rm -f dist/*
-cp app/build/outputs/apk/release/app-release.apk dist/hamara-khata.apk
-SHA=$(sha256sum dist/hamara-khata.apk | cut -d' ' -f1)
+cp app/build/outputs/apk/release/app-release.apk dist/fairsplit.apk
+SHA=$(sha256sum dist/fairsplit.apk | cut -d' ' -f1)
 
 python3 -I - "$NEXT" "$NAME" "$NOTES" "$SHA" > dist/version.json <<'PY'
 import json, sys
@@ -35,8 +35,8 @@ code, name, notes, sha = sys.argv[1:5]
 print(json.dumps({"versionCode": int(code), "versionName": name, "notes": notes, "sha256": sha}, indent=2))
 PY
 
-gh release create "v$NAME" dist/hamara-khata.apk dist/version.json \
-  --repo "$REPO" --title "Hamara Khata $NAME" --notes "$NOTES"
+gh release create "v$NAME" dist/fairsplit.apk dist/version.json \
+  --repo "$REPO" --title "FairSplit $NAME" --notes "$NOTES"
 echo
-echo "Published $NAME. Install link for new flatmates:"
-echo "  https://github.com/$REPO/releases/latest/download/hamara-khata.apk"
+echo "Published $NAME. Install link for new users:"
+echo "  https://github.com/$REPO/releases/latest/download/fairsplit.apk"

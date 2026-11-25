@@ -22,13 +22,13 @@
         android:usesPermissionFlags="neverForLocation" tools:targetApi="tiramisu" />
 
     <application
-        android:name=".HamaraApp"
+        android:name=".FairSplitApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.HamaraKhata">
+        android:theme="@style/Theme.FairSplit.Starting">
 
         <activity
             android:name=".MainActivity"

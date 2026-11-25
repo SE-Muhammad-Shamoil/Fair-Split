@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Hamara Khata security rules.
+// FairSplit security rules.
 // Only members of a flat can read or write anything inside it. Group ledgers are limited to the
 // group's members, 1-on-1 ledgers to the two people, and personal ledgers to their owner.
 service cloud.firestore {
@@ -26,7 +26,8 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read, write: if signedIn() && me() == uid;
-      match /personal/{id} {
+      // Personal ledger, budgets, goals, accounts, personal categories: owner only.
+      match /{sub}/{id} {
         allow read, write: if signedIn() && me() == uid;
       }
     }
@@ -43,6 +44,12 @@ service cloud.firestore {
         && request.resource.data.adminId == me()
         && request.resource.data.memberIds == [me()];
       // The admin can change settings. Anyone with the current invite code can add only themselves.
+      // Leaving: a member removes only themselves (and hands admin on if they had it).
+      allow update: if isMember(f)
+          && onlyChanges(['memberIds', 'adminId'])
+          && !(me() in request.resource.data.memberIds)
+          && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+          && (resource.data.adminId != me() || request.resource.data.adminId in resource.data.memberIds);
       allow update: if isAdmin(f) && request.resource.data.adminId == resource.data.adminId
         || (signedIn()
           && onlyChanges(['memberIds', 'joinCode'])
@@ -57,7 +64,7 @@ service cloud.firestore {
         allow read: if isMember(f);
         allow create: if me() == uid && isMemberAfter(f);
         allow update: if (me() == uid && onlyChanges(['name'])) || isAdmin(f);
-        allow delete: if isAdmin(f);
+        allow delete: if isAdmin(f) || me() == uid;
       }
 
       match /private/{doc} {
@@ -92,9 +99,21 @@ service cloud.firestore {
         }
       }
 
-      match /water/{r} {
+      match /categories/{c} {
+        allow read, create, update: if isMember(f);
+        allow delete: if isMember(f);
+      }
+
+      match /dutyTypes/{t} {
         allow read, create, update: if isMember(f);
         allow delete: if isAdmin(f);
+      }
+
+      match /dutyLogs/{l} {
+        allow read: if isMember(f);
+        allow create: if isMember(f) && request.resource.data.by == me();
+        allow delete: if isMember(f) && (resource.data.by == me() || isAdmin(f));
+        allow update: if false;
       }
 
       match /away/{a} {
