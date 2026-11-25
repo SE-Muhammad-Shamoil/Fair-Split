@@ -1,0 +1,4 @@
+<resources>
+    <!-- GitHub repository whose releases carry hamara-khata.apk and version.json. -->
+    <string name="update_repo" translatable="false">SE-Muhammad-Shamoil/hamara-khata-releases</string>
+</resources>

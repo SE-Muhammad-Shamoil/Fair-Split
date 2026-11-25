@@ -1,0 +1,138 @@
+rules_version = '2';
+
+// Hamara Khata security rules.
+// Only members of a flat can read or write anything inside it. Group ledgers are limited to the
+// group's members, 1-on-1 ledgers to the two people, and personal ledgers to their owner.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    function flatPath(f) { return /databases/$(db)/documents/flats/$(f); }
+    function isMember(f) { return signedIn() && me() in get(flatPath(f)).data.memberIds; }
+    // For writes made in the same batch as the flat or the join, look at the state after the batch.
+    function isMemberAfter(f) { return signedIn() && me() in getAfter(flatPath(f)).data.memberIds; }
+    function isAdmin(f) { return isMember(f) && get(flatPath(f)).data.adminId == me(); }
+
+    function inGroup(f, g) {
+      let gd = get(/databases/$(db)/documents/flats/$(f)/groups/$(g)).data;
+      return gd.allMembers == true || me() in gd.memberIds;
+    }
+
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && me() == uid;
+      match /personal/{id} {
+        allow read, write: if signedIn() && me() == uid;
+      }
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && getAfter(flatPath(request.resource.data.flatId)).data.adminId == me();
+      allow list, update, delete: if false;
+    }
+
+    match /flats/{f} {
+      allow read: if isMember(f);
+      allow create: if signedIn()
+        && request.resource.data.adminId == me()
+        && request.resource.data.memberIds == [me()];
+      // The admin can change settings. Anyone with the current invite code can add only themselves.
+      allow update: if isAdmin(f) && request.resource.data.adminId == resource.data.adminId
+        || (signedIn()
+          && onlyChanges(['memberIds', 'joinCode'])
+          && request.resource.data.joinCode == resource.data.inviteCode
+          && !(me() in resource.data.memberIds)
+          && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+          && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+          && me() in request.resource.data.memberIds);
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if isMember(f);
+        allow create: if me() == uid && isMemberAfter(f);
+        allow update: if (me() == uid && onlyChanges(['name'])) || isAdmin(f);
+        allow delete: if isAdmin(f);
+      }
+
+      match /private/{doc} {
+        allow read: if isMember(f);
+        allow create: if isMemberAfter(f) && getAfter(flatPath(f)).data.adminId == me();
+        allow update, delete: if false;
+      }
+
+      match /groups/{g} {
+        allow read: if isMember(f);
+        allow create, update: if isMemberAfter(f);
+        allow delete: if isAdmin(f);
+
+        match /expenses/{e} {
+          allow read, update, delete: if isMember(f) && inGroup(f, g);
+          // Paid water-duty covers are posted by whoever marks the duty done.
+          allow create: if isMember(f) && (inGroup(f, g) || request.resource.data.kind == 'DUTY_COVER');
+        }
+        match /settlements/{s} {
+          allow read, write: if isMember(f) && inGroup(f, g);
+        }
+      }
+
+      match /pairs/{p} {
+        allow read: if isMember(f) && me() in resource.data.memberIds;
+        allow create, update: if isMember(f) && me() in p.split('_')
+          && request.resource.data.memberIds == p.split('_');
+        allow delete: if false;
+
+        match /{sub}/{id} {
+          allow read, write: if isMember(f) && me() in p.split('_');
+        }
+      }
+
+      match /water/{r} {
+        allow read, create, update: if isMember(f);
+        allow delete: if isAdmin(f);
+      }
+
+      match /away/{a} {
+        allow read: if isMember(f);
+        allow create: if isMember(f) && request.resource.data.uid == me();
+        allow delete: if isMember(f) && (resource.data.uid == me() || isAdmin(f));
+        allow update: if false;
+      }
+
+      match /excuses/{e} {
+        allow read: if isMember(f);
+        allow create: if isMember(f) && request.resource.data.uid == me();
+        // Others vote; nobody votes on their own excuse.
+        allow update: if isMember(f) && resource.data.uid != me()
+          && onlyChanges(['approvals', 'rejections', 'status']);
+        allow delete: if isMember(f) && (resource.data.uid == me() || isAdmin(f));
+      }
+
+      match /advances/{a} {
+        allow read: if isMember(f);
+        allow create: if isMember(f) && request.resource.data.buyerId == me();
+        allow update: if isMember(f) && onlyChanges(['used'])
+          && request.resource.data.used == resource.data.used + 1;
+        allow delete: if isAdmin(f);
+      }
+
+      match /media/{m} {
+        allow read: if isMember(f) && me() in resource.data.audience;
+        allow create: if isMember(f) && request.resource.data.ownerId == me();
+        allow update: if isMember(f) && me() in resource.data.audience && onlyChanges(['holders']);
+        allow delete: if isMember(f) && resource.data.ownerId == me();
+      }
+
+      match /activity/{a} {
+        allow read: if isMember(f);
+        allow create: if isMemberAfter(f) && request.resource.data.uid == me();
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Firebase CLI for this project only.
+# Its login, cache and installed CLI all live in ./.firebase-cli inside this
+# folder, so it never reads or changes the global Firebase login (~/.config).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOME_DIR="$ROOT/.firebase-cli"
+export XDG_CONFIG_HOME="$HOME_DIR/config"
+export XDG_CACHE_HOME="$HOME_DIR/cache"
+export XDG_DATA_HOME="$HOME_DIR/data"
+unset FIREBASE_TOKEN GOOGLE_APPLICATION_CREDENTIALS
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+if [ ! -x "$HOME_DIR/node_modules/.bin/firebase" ]; then
+  echo "Installing Firebase CLI into $HOME_DIR (first run only)..." >&2
+  npm install --silent --no-fund --no-audit --prefix "$HOME_DIR" firebase-tools >&2
+fi
+cd "$ROOT"
+exec "$HOME_DIR/node_modules/.bin/firebase" "$@"

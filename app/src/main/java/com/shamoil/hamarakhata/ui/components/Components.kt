@@ -1,0 +1,562 @@
+package com.shamoil.hamarakhata.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.shamoil.hamarakhata.R
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Chair
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Kitchen
+import androidx.compose.material.icons.filled.LocalGroceryStore
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.shamoil.hamarakhata.data.Member
+import com.shamoil.hamarakhata.domain.Money
+import com.shamoil.hamarakhata.ui.theme.LocalStatus
+import com.shamoil.hamarakhata.ui.theme.Space
+
+/** Every screen sits in this: top bar with optional back button, snackbar, optional FAB. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScreenScaffold(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    snackbar: SnackbarHostState? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    /** A form's main action, pinned to the bottom above the keyboard, with its error above it. */
+    action: FormAction? = null,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = {
+                    if (onBack != null) IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = actions,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        floatingActionButton = floatingActionButton,
+        bottomBar = { if (action != null) StickyActionBar(action) else bottomBar() },
+        containerColor = MaterialTheme.colorScheme.background,
+        // safeDrawing includes the keyboard, so form content shrinks above it and the focused
+        // field scrolls into view instead of hiding behind the keyboard.
+        contentWindowInsets = WindowInsets.safeDrawing,
+        content = content,
+    )
+}
+
+/** Soft card: 24dp corners, no outline, tone instead of lines. Squashes slightly when tapped. */
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = CardDefaults.cardColors(containerColor = container)
+    if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            onClick = onClick, modifier = modifier.fillMaxWidth().pressScale(interaction), shape = MaterialTheme.shapes.medium,
+            colors = colors, interactionSource = interaction,
+        ) { Column(Modifier.padding(Space.lg), content = content) }
+    } else {
+        Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = colors) {
+            Column(Modifier.padding(Space.lg), content = content)
+        }
+    }
+}
+
+/** The big gradient card at the top of a screen: the one number or action that matters most. */
+@Composable
+fun HeroCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val s = LocalStatus.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .pressScale(interaction)
+            .clip(MaterialTheme.shapes.large)
+            .background(Brush.linearGradient(listOf(s.heroStart, s.heroEnd)))
+            .let { if (onClick != null) it.clickable(interaction, LocalIndication.current, onClick = onClick) else it },
+    ) {
+        // Two soft circles for depth, like the references' decorative shapes.
+        Box(Modifier.size(160.dp).align(Alignment.TopEnd).offset(x = 48.dp, y = (-56).dp).clip(CircleShape).background(s.onHero.copy(alpha = 0.08f)))
+        Box(Modifier.size(96.dp).align(Alignment.BottomEnd).offset(x = (-40).dp, y = 40.dp).clip(CircleShape).background(s.onHero.copy(alpha = 0.06f)))
+        CompositionLocalProvider(LocalContentColor provides s.onHero) {
+            Column(Modifier.padding(Space.xl), content = content)
+        }
+    }
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, modifier = modifier.padding(top = Space.sm, bottom = Space.xs),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+fun Caption(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
+    textAlign: TextAlign? = null,
+) {
+    Text(text, modifier = modifier, style = style, color = color, textAlign = textAlign)
+}
+
+@Composable
+fun Avatar(member: Member?, size: Dp = 32.dp) {
+    val colors = LocalStatus.current.members
+    val (bg, fg) = colors[(member?.colorIndex ?: 0).mod(colors.size)]
+    Box(
+        Modifier.size(size).clip(CircleShape).background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            member?.initials ?: "?", color = fg, fontWeight = FontWeight.Medium,
+            fontSize = (size.value * 0.38f).sp,
+        )
+    }
+}
+
+/** Positive green, negative red, zero muted. */
+@Composable
+fun MoneyText(
+    paisa: Long,
+    modifier: Modifier = Modifier,
+    signed: Boolean = false,
+    colored: Boolean = false,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+    animate: Boolean = false,
+    plainColor: Color = LocalContentColor.current,
+) {
+    val s = LocalStatus.current
+    val shown = if (animate) animatedPaisa(paisa) else paisa
+    val color = when {
+        !colored -> plainColor
+        paisa > 0 -> s.positive
+        paisa < 0 -> s.negative
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(Money.format(shown, signed), modifier = modifier, style = style, color = color)
+}
+
+/** Small rounded tag, e.g. "Accepted", "Away". */
+@Composable
+fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
+    Text(
+        text, modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = Space.md, vertical = Space.xs),
+        color = fg, style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+@Composable
+fun Row2(left: @Composable RowScope.() -> Unit, right: @Composable RowScope.() -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = left)
+        Row(verticalAlignment = Alignment.CenterVertically, content = right)
+    }
+}
+
+/** Avatar + name on the left, anything on the right. */
+@Composable
+fun MemberRow(
+    member: Member?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onClick: (() -> Unit)? = null,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(member)
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f)) {
+            Text(member?.name ?: "Someone", style = MaterialTheme.typography.bodyLarge, color = textColor)
+            if (subtitle != null) Caption(subtitle, color = if (textColor == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else textColor)
+        }
+        trailing()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MemberPicker(
+    members: List<Member>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        members.forEach { m ->
+            FilterChip(
+                selected = m.uid in selected,
+                onClick = { onToggle(m.uid) },
+                label = { Text(m.name) },
+                leadingIcon = { Avatar(m, 22.dp) },
+                shape = CircleShape,
+                border = null,
+                colors = softChipColors(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        options.forEach { o ->
+            FilterChip(
+                selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) },
+                shape = CircleShape, border = null, colors = softChipColors(),
+            )
+        }
+    }
+}
+
+@Composable
+fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Column(
+        modifier.fillMaxWidth().padding(Space.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Caption(body)
+        action()
+    }
+}
+
+@Composable
+fun Loading(text: String = "Loading your flat…") {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        AppLogo(Modifier.bob(), size = 72.dp)
+        VSpace(Space.lg)
+        CircularProgressIndicator()
+        VSpace(Space.md)
+        Caption(text)
+    }
+}
+
+@Composable
+fun ErrorText(text: String?) {
+    if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}
+
+/** Horizontal bar for a value in -max..max, centred at zero (backlog chart). */
+@Composable
+fun CenteredBar(value: Double, max: Double, modifier: Modifier = Modifier) {
+    val s = LocalStatus.current
+    val target = if (max <= 0) 0f else (kotlin.math.abs(value) / max).toFloat().coerceIn(0f, 1f)
+    val frac by animateFloatAsState(target, tween(Motion.LONG, easing = FastOutSlowInEasing), label = "bar")
+    Row(modifier.height(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            if (value < 0) Box(Modifier.fillMaxWidth(frac).fillMaxSize().clip(CircleShape).background(s.positive))
+        }
+        Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            if (value > 0) Box(Modifier.fillMaxWidth(frac).fillMaxSize().clip(CircleShape).background(s.negative))
+        }
+    }
+}
+
+/** Plain left-aligned bar for a share of a maximum (insights). */
+@Composable
+fun ShareBar(frac: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    val f by animateFloatAsState(frac.coerceIn(0f, 1f), tween(Motion.LONG, easing = FastOutSlowInEasing), label = "share")
+    Box(modifier.height(10.dp).fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.fillMaxWidth(f).height(10.dp).clip(CircleShape).background(color))
+    }
+}
+
+fun groupIcon(name: String): ImageVector = when (name) {
+    "kitchen" -> Icons.Filled.Kitchen
+    "trip" -> Icons.Filled.FlightTakeoff
+    "food" -> Icons.Filled.Restaurant
+    "party" -> Icons.Filled.Celebration
+    "bolt" -> Icons.Filled.Bolt
+    "cart" -> Icons.Filled.LocalGroceryStore
+    "star" -> Icons.Filled.Star
+    "money" -> Icons.Filled.AttachMoney
+    else -> Icons.Filled.Home
+}
+
+@Composable
+fun IconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    tint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    Box(
+        modifier.size(size).clip(shape).background(container),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f)) }
+}
+
+@Composable
+fun VSpace(h: Dp = Space.sm) = Spacer(Modifier.height(h))
+
+/** A row of avatars followed by their names, e.g. the next pair for water duty. */
+@Composable
+fun PeopleLine(people: List<Member?>, names: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        people.forEach { Avatar(it); Spacer(Modifier.width(Space.xs)) }
+        Spacer(Modifier.width(Space.sm))
+        Text(names, color = color, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** The invite code, drawn the same way on every screen that shows it. */
+@Composable
+fun InviteCode(code: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Text(code, style = MaterialTheme.typography.headlineSmall, color = color)
+}
+
+/** Icon, a Space.xs gap, then text: for buttons and inline labels. */
+@Composable
+fun IconText(
+    icon: ImageVector,
+    text: String,
+    color: Color = androidx.compose.material3.LocalContentColor.current,
+    style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
+) {
+    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(Space.xs))
+    Text(text, color = color, style = style)
+}
+
+
+@Composable
+fun softChipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    labelColor = MaterialTheme.colorScheme.onSurface,
+    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+)
+
+/** Filled, rounded text field with no outline. Same parameters the screens used before. */
+@Composable
+fun SoftField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    textStyle: androidx.compose.ui.text.TextStyle = LocalTextStyle.current,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    TextField(
+        value, onValueChange, modifier = modifier,
+        label = label, placeholder = placeholder, suffix = suffix, prefix = prefix, singleLine = singleLine, minLines = minLines,
+        textStyle = textStyle, keyboardOptions = keyboardOptions,
+        shape = MaterialTheme.shapes.small,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+/** The three kinds of ledger, each with its own colour, icon and plain meaning, used everywhere. */
+enum class LedgerKind(val title: String, val meaning: String, val icon: ImageVector) {
+    GROUP("Groups", "Shared costs, split between group members", Icons.Filled.Groups),
+    PAIR("1-on-1", "Just between you and one flatmate", Icons.Filled.Handshake),
+    MINE("Personal", "Private. Only you can see it", Icons.Filled.Lock),
+}
+
+@Composable
+fun LedgerKind.colors(): Pair<Color, Color> = when (this) {
+    LedgerKind.GROUP -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    LedgerKind.PAIR -> LocalStatus.current.pairBg to LocalStatus.current.pairFg
+    LedgerKind.MINE -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+}
+
+/** Small coloured tag naming the kind of ledger, e.g. on top of a ledger screen. */
+@Composable
+fun LedgerTag(kind: LedgerKind, text: String = kind.title, onKindColour: Boolean = false) {
+    val (kbg, kfg) = kind.colors()
+    // On a card that already wears the kind's colour, invert so the tag still stands out.
+    val bg = if (onKindColour) kfg else kbg
+    val fg = if (onKindColour) kbg else kfg
+    Row(
+        Modifier.clip(CircleShape).background(bg).padding(horizontal = Space.md, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { IconText(kind.icon, text, color = fg, style = MaterialTheme.typography.labelMedium) }
+}
+
+/** Icon for an expense category, so lists can be scanned at a glance. */
+fun categoryIcon(category: String): ImageVector = when (category) {
+    "Rent" -> Icons.Filled.Home
+    "Electricity" -> Icons.Filled.Bolt
+    "Gas" -> Icons.Filled.LocalFireDepartment
+    "Internet" -> Icons.Filled.Wifi
+    "Groceries" -> Icons.Filled.LocalGroceryStore
+    "Food" -> Icons.Filled.Restaurant
+    "Water" -> Icons.Filled.WaterDrop
+    "Maintenance" -> Icons.Filled.Build
+    "Household" -> Icons.Filled.Chair
+    else -> Icons.Filled.MoreHoriz
+}
+
+
+/** The main action of a form. */
+data class FormAction(val label: String, val error: String? = null, val enabled: Boolean = true, val onClick: () -> Unit)
+
+@Composable
+private fun StickyActionBar(action: FormAction) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = Space.lg, vertical = Space.sm),
+        ) {
+            ErrorText(action.error)
+            Button(onClick = action.onClick, enabled = action.enabled, modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+        }
+    }
+}
+
+/** An icon that floats gently above a title, used for the water cards. */
+@Composable
+fun FloatingTitle(icon: ImageVector, title: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(32.dp).bob(), tint = color)
+        Spacer(Modifier.width(Space.md))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = color)
+    }
+}
+
+
+/** The app's logo (same drawing as the launcher icon), as a circle. */
+@Composable
+fun AppLogo(modifier: Modifier = Modifier, size: Dp = 112.dp) {
+    Box(modifier.size(size).clip(CircleShape)) {
+        Image(painterResource(R.drawable.ic_launcher_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        // The launcher art keeps to a small safe zone; scale it up to fill the circle in the app.
+        Image(
+            painterResource(R.drawable.ic_launcher_fg), "Hamara Khata logo",
+            Modifier.fillMaxSize().graphicsLayer { scaleX = 1.35f; scaleY = 1.35f },
+        )
+    }
+}

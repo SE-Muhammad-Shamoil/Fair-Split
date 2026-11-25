@@ -1,0 +1,239 @@
+package com.shamoil.hamarakhata.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import com.shamoil.hamarakhata.data.ExpenseGroup
+import com.shamoil.hamarakhata.data.GROUP_ICONS
+import com.shamoil.hamarakhata.data.LedgerRef
+import com.shamoil.hamarakhata.domain.Money
+import com.shamoil.hamarakhata.ui.AppViewModel
+import com.shamoil.hamarakhata.ui.Draft
+import com.shamoil.hamarakhata.ui.components.AppCard
+import com.shamoil.hamarakhata.ui.components.SoftField
+import com.shamoil.hamarakhata.ui.components.AttachmentPicker
+import com.shamoil.hamarakhata.ui.components.Caption
+import com.shamoil.hamarakhata.ui.components.ChoiceChips
+import com.shamoil.hamarakhata.ui.components.ErrorText
+import com.shamoil.hamarakhata.ui.components.FormAction
+import com.shamoil.hamarakhata.ui.components.MemberPicker
+import com.shamoil.hamarakhata.ui.components.Row2
+import com.shamoil.hamarakhata.ui.components.ScreenScaffold
+import com.shamoil.hamarakhata.ui.components.SectionLabel
+import com.shamoil.hamarakhata.ui.theme.Space
+
+private val METHODS = listOf("Cash", "Bank transfer", "JazzCash", "Easypaisa")
+
+@Composable
+fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?, amount0: Long, nav: Nav, snackbar: SnackbarHostState) {
+    val uid by vm.uid.collectAsState()
+    val flat by vm.flat.collectAsState()
+    val groups by vm.groups.collectAsState()
+    vm.members.collectAsState().value
+    val me = uid ?: return
+    val f = flat ?: return
+    val people = when (ref) {
+        is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.members(f) ?: listOf(me)
+        is LedgerRef.Pair -> ref.pairKey.split("_")
+        is LedgerRef.Personal -> listOf(me)
+    }
+
+    var from by rememberSaveable { mutableStateOf(from0?.takeIf { it.isNotEmpty() } ?: me) }
+    var to by rememberSaveable { mutableStateOf(to0?.takeIf { it.isNotEmpty() } ?: people.firstOrNull { it != me } ?: me) }
+    var amount by rememberSaveable { mutableStateOf(if (amount0 > 0) Money.toInput(amount0) else "") }
+    var method by rememberSaveable { mutableStateOf(METHODS[0]) }
+    var note by rememberSaveable { mutableStateOf("") }
+    val drafts = remember { mutableStateListOf<Draft>() }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun save() {
+        val a = Money.parse(amount)
+        error = when {
+            a == null || a <= 0 -> "Enter an amount"
+            from == to -> "Pick two different people"
+            me != from && me != to -> "You can only record payments you made or received"
+            else -> null
+        }
+        if (error != null) return
+        vm.addSettlement(ref, from, to, a!!, method, note.trim(), drafts.toList(), people) { nav.back() }
+    }
+
+    ScreenScaffold("Record a payment", onBack = nav::back, snackbar = snackbar, action = FormAction("Save payment", error, onClick = ::save)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SectionLabel("Who paid")
+            ChoiceChips(people, from, { vm.name(it) }, { from = it })
+            SectionLabel("Who received")
+            ChoiceChips(people, to, { vm.name(it) }, { to = it })
+            SoftField(
+                amount, { amount = it }, label = { Text("Amount (Rs)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            SectionLabel("How")
+            ChoiceChips(METHODS, method, { it }, { method = it })
+            SoftField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
+            SectionLabel("Screenshot or voice note")
+            AttachmentPicker(vm, drafts)
+            Caption(if (me == to) "You're the receiver, so it counts straight away." else "${vm.name(to)} confirms it before it counts.")
+        }
+    }
+}
+
+@Composable
+fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: SnackbarHostState) {
+    val uid by vm.uid.collectAsState()
+    val flat by vm.flat.collectAsState()
+    val groups by vm.groups.collectAsState()
+    val members by vm.members.collectAsState()
+    val me = uid ?: return
+    val f = flat ?: return
+    val existing = groups.firstOrNull { it.id == groupId }
+
+    var name by rememberSaveable { mutableStateOf("") }
+    var icon by rememberSaveable { mutableStateOf("home") }
+    var allMembers by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf(me)) }
+    var buyout by rememberSaveable { mutableStateOf(false) }
+    var holder by rememberSaveable { mutableStateOf(me) }
+    var archived by rememberSaveable { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(groupId == null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(existing) {
+        if (!loaded && existing != null) {
+            name = existing.name; icon = existing.icon; allMembers = existing.allMembers
+            selected = existing.memberIds.toSet(); buyout = existing.buyoutEnabled
+            holder = existing.fundHolderId ?: f.adminId; archived = existing.archived; loaded = true
+        }
+    }
+
+    fun save() {
+        if (name.isBlank()) { error = "Give the group a name"; return }
+        val ids = if (allMembers) emptyList() else selected.toList()
+        if (!allMembers && ids.size < 2) { error = "A group needs at least 2 people"; return }
+        val g = ExpenseGroup(
+            id = existing?.id ?: "", name = name.trim(), icon = icon, memberIds = ids, allMembers = allMembers,
+            buyoutEnabled = buyout, fundHolderId = holder, archived = archived, createdAt = existing?.createdAt ?: 0,
+        )
+        vm.saveGroup(g) { nav.back() }
+    }
+
+    ScreenScaffold(if (existing == null) "New group" else "Edit group", onBack = nav::back, snackbar = snackbar, action = FormAction("Save group", error, onClick = ::save)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SoftField(
+                name, { name = it }, label = { Text("Group name") }, placeholder = { Text("Kitchen") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            )
+            SectionLabel("Icon")
+            ChoiceChips(GROUP_ICONS, icon, { it.replaceFirstChar { c -> c.uppercase() } }, { icon = it })
+            SectionLabel("Members")
+            SwitchRow("Everyone in the flat", "New flatmates join automatically", allMembers) { allMembers = it }
+            if (!allMembers) MemberPicker(members, selected, { u -> selected = if (u in selected) selected - u else selected + u })
+            SectionLabel("Water duty buy-out")
+            SwitchRow("Allow buy-out in this group", "Members can pay in advance for others to cover their duty", buyout) { buyout = it }
+            if (buyout) {
+                Caption("Who holds the duty fund cash")
+                val pool = if (allMembers) f.memberIds else selected.toList()
+                ChoiceChips(pool, holder, { vm.name(it) }, { holder = it })
+            }
+            if (existing != null) {
+                SectionLabel("Archive")
+                SwitchRow("Archived", "Hide the group once it's settled. Its history is kept.", archived) { archived = it }
+            }
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Caption(subtitle)
+        }
+        Switch(checked, onChange)
+    }
+}
+
+@Composable
+fun BuyoutScreen(vm: AppViewModel, groupId: String, nav: Nav, snackbar: SnackbarHostState) {
+    val uid by vm.uid.collectAsState()
+    val groups by vm.groups.collectAsState()
+    val advances by vm.advances.collectAsState()
+    vm.members.collectAsState().value
+    val me = uid ?: return
+    val g = groups.firstOrNull { it.id == groupId } ?: return
+
+    var amount by rememberSaveable { mutableStateOf("") }
+    var slots by rememberSaveable { mutableStateOf("5") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val mine = advances.filter { it.buyerId == me && it.groupId == groupId }
+
+    fun submit() {
+        val a = Money.parse(amount); val s = slots.toIntOrNull()
+        error = when {
+            a == null || a <= 0 -> "Enter the amount"
+            s == null || s <= 0 -> "Enter how many slots"
+            else -> null
+        }
+        if (error == null) vm.addAdvance(groupId, a!!, s!!) { nav.back() }
+    }
+
+    ScreenScaffold("Pay an advance", onBack = nav::back, snackbar = snackbar, action = FormAction("Pay advance", error, onClick = ::submit)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Caption(
+                "Pay in advance and when it's your turn, your slot is offered to the others as paid cover. " +
+                    "Whoever does it gets paid from the fund and you get the duty credit. Unused slots carry forward."
+            )
+            AppCard {
+                Row2({ Text("Group") }, { Text(g.name) })
+                Row2({ Text("Fund held by") }, { Text(vm.name(g.fundHolderId)) })
+            }
+            SoftField(
+                amount, { amount = it }, label = { Text("Amount you're paying (Rs)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            SoftField(
+                slots, { slots = it.filter(Char::isDigit).take(3) }, label = { Text("Number of duty slots") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            val a = Money.parse(amount); val s = slots.toIntOrNull()
+            if (a != null && s != null && s > 0) Caption("${Money.format(a / s)} per slot")
+            Caption("Hand the money to ${vm.name(g.fundHolderId)} yourself. The app only keeps the record.")
+
+            if (mine.isNotEmpty()) {
+                SectionLabel("Your advances")
+                mine.sortedByDescending { it.createdAt }.forEach { adv ->
+                    AppCard {
+                        Row2({ Text(Money.format(adv.amount)) }, { Text("${adv.remaining} of ${adv.slots} left") })
+                        Caption("${Money.format(adv.perSlot)} per slot · paid ${fmtDay(adv.createdAt)}")
+                    }
+                }
+            }
+        }
+    }
+}

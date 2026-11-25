@@ -1,0 +1,21 @@
+# Project-local Firebase CLI and its login
+.firebase-cli/
+# Secrets: service-account keys, keystores, signing passwords
+secrets/
+*.jks
+*.keystore
+keystore.properties
+# google-services.json is not secret but is project-specific
+app/google-services.json
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# Release output
+dist/
