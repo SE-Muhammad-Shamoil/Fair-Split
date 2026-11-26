@@ -39,7 +39,7 @@ import java.net.URL
 object Push {
     const val CHANNEL = "activity"
 
-    enum class Event(val wire: String) { EXPENSE("expense"), PAYMENT("payment"), EXCUSE("excuse"), DUTY("duty") }
+    enum class Event(val wire: String) { EXPENSE("expense"), PAYMENT("payment"), EXCUSE("excuse"), DUTY("duty"), ACTIVITY("activity") }
 
     fun url(context: Context): String = context.getString(R.string.push_url).trimEnd('/')
     fun enabled(context: Context) = url(context).startsWith("https://")
@@ -47,7 +47,7 @@ object Push {
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val ch = NotificationChannel(CHANNEL, "Home activity", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "New shared expenses, payments to confirm, excuse requests and your duty turns"
+            description = "Expenses and payments added, edited or removed, excuse requests and your duty turns"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }

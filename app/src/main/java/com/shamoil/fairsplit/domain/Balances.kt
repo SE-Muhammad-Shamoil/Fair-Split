@@ -2,7 +2,6 @@ package com.shamoil.fairsplit.domain
 
 import com.shamoil.fairsplit.data.Expense
 import com.shamoil.fairsplit.data.Settlement
-import com.shamoil.fairsplit.data.SettlementStatus
 
 data class Transfer(val from: String, val to: String, val amount: Long)
 
@@ -10,7 +9,7 @@ object Balances {
 
     /**
      * Net position per person. Positive = others owe them; negative = they owe.
-     * A confirmed settlement from A to B moves A up and B down.
+     * A payment from A to B moves A up and B down.
      */
     fun net(expenses: List<Expense>, settlements: List<Settlement>): Map<String, Long> {
         val m = mutableMapOf<String, Long>()
@@ -19,7 +18,6 @@ object Balances {
             e.shares.forEach { (u, a) -> m[u] = (m[u] ?: 0) - a }
         }
         for (s in settlements) {
-            if (s.status != SettlementStatus.CONFIRMED) continue
             m[s.from] = (m[s.from] ?: 0) + s.amount
             m[s.to] = (m[s.to] ?: 0) - s.amount
         }
@@ -61,7 +59,7 @@ object Balances {
             // paisa on both sides, so pairwise debts always add up to the same totals as net().
             simplify(net(listOf(e), emptyList())).forEach { add(it.from, it.to, it.amount) }
         }
-        settlements.filter { it.status == SettlementStatus.CONFIRMED }.forEach { add(it.to, it.from, it.amount) }
+        settlements.forEach { add(it.to, it.from, it.amount) }
         val out = mutableListOf<Transfer>()
         val seen = mutableSetOf<kotlin.Pair<String, String>>()
         for ((k, v) in owe) {
@@ -83,9 +81,9 @@ object Balances {
         return m
     }
 
-    /** How one payment moves net positions. Only confirmed payments count. */
+    /** How one payment moves net positions. Every recorded payment counts straight away. */
     fun impact(s: Settlement?): Map<String, Long> =
-        if (s == null || s.status != SettlementStatus.CONFIRMED || s.from == s.to) emptyMap()
+        if (s == null || s.from == s.to) emptyMap()
         else mapOf(s.from to s.amount, s.to to -s.amount)
 
     /** [after] minus [before], per key, without zero entries: the increments to apply to totals. */

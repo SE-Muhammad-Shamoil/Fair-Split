@@ -75,7 +75,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shamoil.fairsplit.data.ExpenseKind
 import com.shamoil.fairsplit.data.LedgerRef
-import com.shamoil.fairsplit.data.SettlementStatus
 import com.shamoil.fairsplit.domain.Balances
 import com.shamoil.fairsplit.domain.Money
 import com.shamoil.fairsplit.ui.AppViewModel
@@ -361,6 +360,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     var query by rememberSaveable { mutableStateOf("") }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showOthers by rememberSaveable { mutableStateOf(false) }
+    var removingPayment by remember { mutableStateOf<com.shamoil.fairsplit.data.Settlement?>(null) }
     val usedCategories = data.expenses.map { it.category }.distinct().sorted()
     val filtered = data.expenses.filter { e ->
         (categoryFilter == null || e.category == categoryFilter) &&
@@ -413,56 +413,53 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             }
 
             if (ref !is LedgerRef.Personal) {
+                // One balances card, always in the same place, with the same "Record a payment"
+                // button whether or not anyone owes anything.
                 item {
-                    if (debts.isEmpty()) {
-                        Row2(
-                            { IconText(Icons.Filled.CheckCircle, "All settled", color = status.positive, style = MaterialTheme.typography.labelLarge) },
-                            { TextButton(onClick = { nav.settle(ref) }) { Text("Record a payment") } },
-                        )
-                    } else {
-                        AppCard {
-                            Row2({ Text("Balances", style = MaterialTheme.typography.titleSmall) }, {
-                                Caption(if (simplify) "simplified" else if (showPairwise) "every debt" else "loading every debt…")
-                            })
-                            mine.forEach { t ->
-                                val owesMe = t.to == me
-                                val other = if (owesMe) t.from else t.to
-                                Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                                    Avatar(vm.member(other), 32.dp)
-                                    Spacer(Modifier.width(Space.md))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(if (owesMe) "${vm.name(other)} owes you" else "You owe ${vm.name(other)}", style = MaterialTheme.typography.bodyMedium)
-                                        MoneyText(t.amount, style = MaterialTheme.typography.titleSmall, plainColor = if (owesMe) status.positive else status.warning)
-                                    }
-                                    if (owesMe) TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }) { Text("Remind") }
-                                    TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { Text("Settle") }
-                                }
-                            }
-                            if (others.isNotEmpty()) {
-                                TextButton(onClick = { showOthers = !showOthers }) { Text(if (showOthers) "Hide others' balances" else "Show others' balances (${others.size})") }
-                                AnimatedVisibility(showOthers) {
-                                    Column {
-                                        others.forEach { t ->
-                                            Row2({ Caption("${vm.name(t.from)} owes ${vm.name(t.to)}") }, { MoneyText(t.amount, style = MaterialTheme.typography.bodySmall) })
+                    AppCard {
+                        Row2({ Text("Balances", style = MaterialTheme.typography.titleSmall) }, {
+                            if (debts.isNotEmpty()) Caption(if (simplify) "simplified" else if (showPairwise) "every debt" else "loading every debt…")
+                        })
+                        if (debts.isEmpty()) {
+                            VSpace(Space.xs)
+                            IconText(Icons.Filled.CheckCircle, "All settled", color = status.positive, style = MaterialTheme.typography.labelLarge)
+                        }
+                        mine.forEach { t ->
+                            val owesMe = t.to == me
+                            val other = if (owesMe) t.from else t.to
+                            Row(Modifier.fillMaxWidth().padding(top = Space.sm), verticalAlignment = Alignment.Top) {
+                                Avatar(vm.member(other), 32.dp)
+                                Spacer(Modifier.width(Space.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (owesMe) "${vm.name(other)} owes you" else "You owe ${vm.name(other)}", style = MaterialTheme.typography.bodyMedium)
+                                    MoneyText(t.amount, style = MaterialTheme.typography.titleSmall, plainColor = if (owesMe) status.positive else status.warning)
+                                    Row {
+                                        TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Record payment") }
+                                        if (owesMe) {
+                                            Spacer(Modifier.width(Space.md))
+                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Remind") }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
-                val pending = data.settlements.filter { it.status == SettlementStatus.PENDING }
-                if (pending.isNotEmpty()) {
-                    item { SectionLabel("Waiting for confirmation") }
-                    items(pending, key = { "s" + it.id }) { s ->
-                        AppCard {
-                            Row2({ Text("${vm.name(s.from)} paid ${vm.name(s.to)}", style = MaterialTheme.typography.titleSmall) }, { MoneyText(s.amount) })
-                            Caption("${s.method} · ${fmtDay(s.createdAt)}" + if (s.note.isNotBlank()) " · ${s.note}" else "")
-                            AttachmentList(vm, s.attachments, Modifier.padding(top = Space.xs))
-                            Row {
-                                if (s.to == me) TextButton(onClick = { vm.confirmSettlement(ref, s.id) }) { Text("I received it") }
-                                if (s.from == me || s.to == me) TextButton(onClick = { vm.deleteSettlement(ref, s.id) }) { Text("Remove") }
+                        if (others.isNotEmpty()) {
+                            TextButton(onClick = { showOthers = !showOthers }) { Text(if (showOthers) "Hide others' balances" else "Show others' balances (${others.size})") }
+                            AnimatedVisibility(showOthers) {
+                                Column {
+                                    others.forEach { t ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Caption("${vm.name(t.from)} owes ${vm.name(t.to)}", Modifier.weight(1f))
+                                            MoneyText(t.amount, style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { Text("Record") }
+                                        }
+                                    }
+                                }
                             }
+                        }
+                        VSpace(Space.sm)
+                        FilledTonalButton(onClick = { nav.settle(ref) }, modifier = Modifier.fillMaxWidth()) {
+                            IconText(Icons.Filled.Add, "Record a payment")
                         }
                     }
                 }
@@ -529,18 +526,30 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 }
             }
 
-            if (ref !is LedgerRef.Personal) {
-                val confirmed = data.settlements.filter { it.status == SettlementStatus.CONFIRMED }
-                if (confirmed.isNotEmpty()) {
-                    item { SectionLabel("Payments") }
-                    items(confirmed, key = { "c" + it.id }) { s ->
-                        Row2({ Text("${vm.name(s.from)} paid ${vm.name(s.to)}", style = MaterialTheme.typography.bodyMedium) }, {
-                            MoneyText(s.amount); Spacer(Modifier.width(Space.sm)); Caption(fmtDay(s.createdAt))
-                        })
+            if (ref !is LedgerRef.Personal && data.settlements.isNotEmpty()) {
+                item { SectionLabel("Payments") }
+                items(data.settlements, key = { "c" + it.id }) { p ->
+                    Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${vm.name(p.from)} paid ${vm.name(p.to)}", style = MaterialTheme.typography.bodyMedium)
+                            val by = if (p.createdBy.isNotEmpty() && p.createdBy != p.from) " · recorded by ${vm.name(p.createdBy)}" else ""
+                            Caption("${p.method} · ${fmtDay(p.createdAt)}$by" + if (p.note.isNotBlank()) " · ${p.note}" else "")
+                        }
+                        MoneyText(p.amount)
+                        TextButton(onClick = { removingPayment = p }) { Text("Remove") }
                     }
                 }
             }
         }
+    }
+    removingPayment?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removingPayment = null },
+            title = { Text("Remove this payment?") },
+            text = { Text("${vm.name(p.from)} paid ${vm.name(p.to)} ${Money.format(p.amount)}. Balances go back to how they were before it, and the people in it are told.") },
+            confirmButton = { TextButton(onClick = { vm.deleteSettlement(ref, p); removingPayment = null }) { Text("Remove", color = LocalStatus.current.negative) } },
+            dismissButton = { TextButton(onClick = { removingPayment = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -555,7 +564,7 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
     ScreenScaffold(
         title = e?.title ?: "Expense", onBack = nav::back, snackbar = snackbar,
         actions = {
-            if (e != null && e.createdBy == uid && e.kind == ExpenseKind.EXPENSE) {
+            if (e != null && e.kind == ExpenseKind.EXPENSE) {
                 IconButton(onClick = { nav.addExpense(ref, e.id) }) { Icon(Icons.Filled.Edit, "Edit") }
             }
         },
@@ -563,7 +572,8 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
         if (e == null) { EmptyState("This expense was removed", "Go back to the ledger.", Modifier.padding(padding)); return@ScreenScaffold }
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             MoneyText(e.amount, style = MaterialTheme.typography.headlineMedium)
-            Caption("${fmtDay(e.date)} · ${e.category} · added by ${vm.name(e.createdBy)}")
+            Caption("${fmtDay(e.date)} · ${e.category} · added by ${vm.name(e.createdBy)}" +
+                if (e.updatedBy.isNotEmpty()) " · edited by ${vm.name(e.updatedBy)}" else "")
             if (e.note.isNotBlank()) Text(e.note)
             AttachmentList(vm, e.attachments)
             if (ref !is LedgerRef.Personal) {
@@ -573,7 +583,8 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
                 SectionLabel("Split (${e.splitType.lowercase()})")
                 e.shares.forEach { (u, a) -> MemberRow(vm.member(u)) { MoneyText(a) } }
             }
-            if (e.createdBy == uid) {
+            // Anyone in the ledger can delete a normal expense; duty covers stay with whoever posted them.
+            if (e.kind == ExpenseKind.EXPENSE || e.createdBy == uid) {
                 VSpace(Space.lg)
                 FilledTonalButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete expense") }
             }
@@ -583,7 +594,7 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${e.title}?") },
-            text = { Text("Balances will be recalculated. This can't be undone.") },
+            text = { Text("Balances will be recalculated and the people in it are told. This can't be undone.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteExpense(ref, e) { nav.back() } }) { Text("Delete", color = LocalStatus.current.negative) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )

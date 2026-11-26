@@ -185,7 +185,7 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Home activity", style = MaterialTheme.typography.titleSmall)
-                            Caption("New shared expenses, payments to confirm, excuse requests and your duty turns")
+                            Caption("Expenses and payments added, edited or removed, excuse requests and your duty turns")
                         }
                         androidx.compose.material3.Switch(
                             checked = notifyOn && canPost,

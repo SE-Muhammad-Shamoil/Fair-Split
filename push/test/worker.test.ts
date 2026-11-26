@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decode, signJwt, verifyIdToken, type Jwk } from "../src/google.ts";
-import { clean, dutyPushes, excusePushes, expensePushes, money, parseRequest, paymentPushes, type Ctx } from "../src/logic.ts";
+import { activityPushes, clean, dutyPushes, excusePushes, expensePushes, money, parseRequest, paymentPushes, type Ctx } from "../src/logic.ts";
 
 const NOW = 1_800_000_000_000;
 const ctx = (caller: string, over: Partial<Ctx> = {}): Ctx => ({
@@ -21,6 +21,7 @@ test("parseRequest accepts only known events and strict paths", () => {
   assert.equal(typeof parseRequest({ event: "duty", path: "flats/F1/dutyLogs/l", to: ["a/b"] }), "string");
   assert.deepEqual((parseRequest({ event: "duty", path: "flats/F1/dutyLogs/l", to: ["a", "a"] }) as { to: string[] }).to, ["a"]);
   assert.equal(typeof parseRequest(null), "string");
+  assert.equal((parseRequest({ event: "activity", path: "flats/F1/activity/x" }) as { flatId: string }).flatId, "F1");
 });
 
 test("money and clean", () => {
@@ -49,14 +50,38 @@ test("expense refuses someone else's, old, or duty-cover items, and outsiders ge
   assert.deepEqual(p, []);
 });
 
-test("payments: pending goes to receiver, confirmed back to payer, only by the right person", () => {
-  const s = { from: "b", to: "a", amount: 50000, status: "PENDING", createdAt: NOW };
-  const p = paymentPushes(s, "p", ctx("b"));
-  assert.ok(Array.isArray(p) && p.length === 1 && p[0].uid === "a");
+test("edits by anyone notify the others, stamped with the editor", () => {
+  const edited = { ...expense, createdAt: NOW - 86_400_000, updatedBy: "b", updatedAt: NOW - 1000 };
+  const p = expensePushes(edited, "p", ctx("b"));
+  assert.ok(Array.isArray(p));
+  assert.deepEqual(p.map((x) => x.uid).sort(), ["a", "c"]);
+  assert.ok(p[0].body.startsWith("Bilal edited Groceries"));
+  assert.equal(expensePushes(edited, "p", ctx("a")), "not yours");
+  assert.equal(expensePushes({ ...edited, updatedAt: NOW - 3_600_000 }, "p", ctx("b")), "not new");
+});
+
+test("payments recorded by anyone tell payer and receiver, not the recorder", () => {
+  const s = { from: "b", to: "a", amount: 50000, status: "CONFIRMED", createdAt: NOW, createdBy: "c" };
+  const p = paymentPushes(s, "p", ctx("c"));
+  assert.ok(Array.isArray(p));
+  assert.deepEqual(p.map((x) => x.uid).sort(), ["a", "b"]);
+  assert.equal(p.find((x) => x.uid === "a")!.body, "Bilal paid you Rs 500 (recorded by Sara)");
+  const own = paymentPushes({ ...s, createdBy: "b" }, "p", ctx("b"));
+  assert.ok(Array.isArray(own) && own.length === 1 && own[0].body === "Bilal paid you Rs 500");
   assert.equal(paymentPushes(s, "p", ctx("a")), "not yours");
-  const c = paymentPushes({ ...s, status: "CONFIRMED", createdAt: 0 }, "p", ctx("a"));
-  assert.ok(Array.isArray(c) && c[0].uid === "b");
-  assert.equal(paymentPushes({ ...s, status: "CONFIRMED" }, "p", ctx("b")), "not yours");
+  assert.equal(paymentPushes({ ...s, createdAt: 0 }, "p", ctx("c")), "not new");
+});
+
+test("removals go through the activity line, to the people it names", () => {
+  const a = { uid: "a", at: NOW, text: "deleted Groceries (Rs 900)", people: ["a", "b", "zz"] };
+  const p = activityPushes(a, "Flat 4", "p", ctx("a"));
+  assert.ok(Array.isArray(p));
+  assert.deepEqual(p.map((x) => x.uid), ["b"]);
+  assert.equal(p[0].body, "Ali deleted Groceries (Rs 900)");
+  const all = activityPushes({ ...a, people: [] }, "Flat 4", "p", ctx("a"));
+  assert.ok(Array.isArray(all) && all.length === 2);
+  assert.equal(activityPushes(a, "Flat 4", "p", ctx("b")), "not yours");
+  assert.equal(activityPushes({ ...a, text: "" }, "Flat 4", "p", ctx("a")), "empty");
 });
 
 test("excuse and duty", () => {

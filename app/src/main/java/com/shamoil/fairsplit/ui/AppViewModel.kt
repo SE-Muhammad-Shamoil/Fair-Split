@@ -639,15 +639,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun ready(): Session.Ready? = session.value as? Session.Ready
 
+    /**
+     * Adds or edits an expense. Anyone in a shared ledger can edit any expense; an edit is stamped
+     * with who made it, and the people in the expense are notified either way.
+     */
     fun saveExpense(ref: LedgerRef, e: Expense, drafts: List<Draft>, audience: List<String>, onDone: () -> Unit) {
         val s = ready() ?: return
         launchAction("Saved") {
             val ids = publishDrafts(s, drafts, audience)
             val isNew = ledger(ref).value.expenses.none { it.id == e.id }
-            repo.saveExpense(ref, e.copy(attachments = e.attachments + ids))
+            val saved = e.copy(
+                attachments = e.attachments + ids,
+                updatedBy = if (isNew) "" else s.uid,
+                updatedAt = if (isNew) 0 else System.currentTimeMillis(),
+            )
+            repo.saveExpense(ref, saved)
             if (ref !is LedgerRef.Personal) {
-                repo.log(s.flat.id, s.uid, "added ${e.title}")
-                if (isNew) pushAbout(Push.Event.EXPENSE, "${ref.expensesPath}/${e.id}")
+                repo.log(s.flat.id, s.uid, if (isNew) "added ${e.title}" else "edited ${e.title}")
+                pushAbout(Push.Event.EXPENSE, "${ref.expensesPath}/${e.id}")
             }
             onDone()
         }
@@ -657,28 +666,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = ready() ?: return
         launchAction("Deleted") {
             repo.deleteExpense(ref, e.id)
-            if (ref !is LedgerRef.Personal) repo.log(s.flat.id, s.uid, "deleted ${e.title}")
+            if (ref !is LedgerRef.Personal) {
+                val people = (e.payers.keys + e.shares.keys).toList()
+                val logId = repo.log(s.flat.id, s.uid, "deleted ${e.title} (${Money.format(e.amount)})", people)
+                pushAbout(Push.Event.ACTIVITY, "flats/${s.flat.id}/activity/$logId")
+            }
             onDone()
         }
     }
 
+    /** Anyone in the ledger can record a payment between any two of its people. It counts at once. */
     fun addSettlement(ref: LedgerRef, from: String, to: String, amount: Long, method: String, note: String, drafts: List<Draft>, audience: List<String>, onDone: () -> Unit) {
         val s = ready() ?: return
         launchAction("Payment recorded") {
             val ids = publishDrafts(s, drafts, audience)
-            val status = if (s.uid == to) SettlementStatus.CONFIRMED else SettlementStatus.PENDING
-            val id = repo.addSettlement(ref, Settlement("", from, to, amount, method, status, note, ids, System.currentTimeMillis()))
+            val now = System.currentTimeMillis()
+            val id = repo.addSettlement(ref, Settlement("", from, to, amount, method, SettlementStatus.CONFIRMED, note, ids, now, s.uid))
+            repo.log(s.flat.id, s.uid, "recorded ${member(from)?.name ?: "someone"} paying ${member(to)?.name ?: "someone"} ${Money.format(amount)}")
             if (ref !is LedgerRef.Personal) pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
-            repo.log(s.flat.id, s.uid, "recorded a payment from ${member(from)?.name ?: "someone"} to ${member(to)?.name ?: "someone"}")
             onDone()
         }
     }
 
-    fun confirmSettlement(ref: LedgerRef, id: String) = launchAction("Confirmed") {
-        repo.confirmSettlement(ref, id)
-        pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
+    fun deleteSettlement(ref: LedgerRef, p: Settlement) {
+        val s = ready() ?: return
+        launchAction("Payment removed") {
+            repo.deleteSettlement(ref, p.id)
+            val logId = repo.log(
+                s.flat.id, s.uid,
+                "removed the payment from ${member(p.from)?.name ?: "someone"} to ${member(p.to)?.name ?: "someone"} (${Money.format(p.amount)})",
+                listOf(p.from, p.to),
+            )
+            pushAbout(Push.Event.ACTIVITY, "flats/${s.flat.id}/activity/$logId")
+        }
     }
-    fun deleteSettlement(ref: LedgerRef, id: String) = launchAction("Removed") { repo.deleteSettlement(ref, id) }
 
     fun saveGroup(g: ExpenseGroup, onDone: (String) -> Unit) {
         val s = ready() ?: return

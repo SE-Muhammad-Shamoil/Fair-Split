@@ -340,16 +340,6 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         return id
     }
 
-    suspend fun confirmSettlement(ref: LedgerRef, id: String) {
-        val path = "${ref.settlementsPath}/$id"
-        val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } } ?: return
-        if (old.status == SettlementStatus.CONFIRMED) return
-        val batch = db.batch()
-        batch.update(db.document(path), "status", SettlementStatus.CONFIRMED)
-        batch.bumpTotals(ref, Balances.impact(old.copy(status = SettlementStatus.CONFIRMED)))
-        batch.commit().done()
-    }
-
     suspend fun deleteSettlement(ref: LedgerRef, id: String) {
         val path = "${ref.settlementsPath}/$id"
         val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } }
@@ -638,8 +628,13 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     fun activity(flatId: String) =
         queryFlow(col("flats/$flatId/activity").orderBy("at", Query.Direction.DESCENDING).limit(30)) { it.toActivity() }
 
-    fun log(flatId: String, uid: String, text: String) {
-        col("flats/$flatId/activity").document().set(mapOf("uid" to uid, "text" to text, "at" to now()))
+    /** Adds to the home's activity feed and returns its id. [people] limits who is notified. */
+    fun log(flatId: String, uid: String, text: String, people: List<String> = emptyList()): String {
+        val doc = col("flats/$flatId/activity").document()
+        val data = mutableMapOf<String, Any>("uid" to uid, "text" to text.take(200), "at" to now())
+        if (people.isNotEmpty()) data["people"] = people.distinct().take(50)
+        doc.set(data)
+        return doc.id
     }
 
     // ---------- helpers ----------

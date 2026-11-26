@@ -43,7 +43,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.shamoil.fairsplit.data.SettlementStatus
 import com.shamoil.fairsplit.ui.AppViewModel
 import com.shamoil.fairsplit.ui.components.AppCard
 import com.shamoil.fairsplit.ui.components.Avatar
@@ -86,7 +85,6 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     val ledgers = groupLedgers.values + pairLedgers.values
     val owed = ledgers.sumOf { (it.net[me] ?: 0L).coerceAtLeast(0) }
     val owe = ledgers.sumOf { (it.net[me] ?: 0L).coerceAtMost(0) }
-    val toConfirm = ledgers.sumOf { l -> l.settlements.count { it.to == me && it.status == SettlementStatus.PENDING } }
     val votes = vm.pendingVotes()
     val mainGroup = myGroups.firstOrNull { it.allMembers && !it.archived } ?: myGroups.firstOrNull { !it.archived }
     val groupsNet = groupLedgers.values.sumOf { it.net[me] ?: 0L }
@@ -240,14 +238,9 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
             }
         }
 
-        if (toConfirm > 0 || votes.isNotEmpty()) {
+        if (votes.isNotEmpty()) {
             item { SectionLabel("Needs you") }
-            if (toConfirm > 0) item {
-                AppCard(container = LocalStatus.current.warningBg, onClick = { nav.go(Routes.MONEY) }) {
-                    Text("$toConfirm payment${if (toConfirm > 1) "s" else ""} to confirm you received", color = LocalStatus.current.warning)
-                }
-            }
-            if (votes.isNotEmpty()) item {
+            item {
                 AppCard(container = LocalStatus.current.warningBg, onClick = { nav.go(Routes.DUTIES) }) {
                     Text("${votes.size} excuse request${if (votes.size > 1) "s" else ""} to approve or reject", color = LocalStatus.current.warning)
                 }

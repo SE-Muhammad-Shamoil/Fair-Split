@@ -70,13 +70,14 @@ class BalancesTest {
         assertEquals(0L, t.sumOf { it.amount } - 1700L)
     }
 
-    @Test fun onlyConfirmedSettlementsCount() {
+    @Test fun everySettlementCountsAndCanSettleFully() {
         val e = listOf(exp(mapOf("a" to 1000), mapOf("b" to 1000)))
         val s = listOf(
             Settlement("1", "b", "a", 400, "cash", SettlementStatus.CONFIRMED, "", emptyList(), 0),
             Settlement("2", "b", "a", 600, "cash", SettlementStatus.PENDING, "", emptyList(), 0),
         )
-        assertEquals(mapOf("a" to 600L, "b" to -600L), Balances.net(e, s))
+        // Payments count as soon as anyone records them: 400 + 600 settles the 1000 debt.
+        assertEquals(mapOf("a" to 0L, "b" to 0L), Balances.net(e, s))
     }
 }
 

@@ -63,9 +63,13 @@ fun DocumentSnapshot.toExpense() = Expense(
     entryType = str("entryType").ifEmpty { EntryType.EXPENSE },
     account = str("account"),
     advanceId = str("advanceId"),
+    updatedBy = str("updatedBy"),
+    updatedAt = long("updatedAt"),
 )
 
-fun Expense.toMap(): Map<String, Any> = baseMap() + (if (advanceId.isNotEmpty()) mapOf("advanceId" to advanceId) else emptyMap())
+fun Expense.toMap(): Map<String, Any> = baseMap() +
+    (if (advanceId.isNotEmpty()) mapOf("advanceId" to advanceId) else emptyMap()) +
+    (if (updatedBy.isNotEmpty()) mapOf("updatedBy" to updatedBy, "updatedAt" to updatedAt) else emptyMap())
 
 private fun Expense.baseMap() = mapOf<String, Any>(
     "title" to title, "amount" to amount, "category" to category, "date" to date, "note" to note,
@@ -77,12 +81,12 @@ private fun Expense.baseMap() = mapOf<String, Any>(
 
 fun DocumentSnapshot.toSettlement() = Settlement(
     id, str("from"), str("to"), long("amount"), str("method"), str("status"), str("note"),
-    strList("attachments"), long("createdAt"),
+    strList("attachments"), long("createdAt"), str("createdBy"),
 )
 
 fun Settlement.toMap() = mapOf(
     "from" to from, "to" to to, "amount" to amount, "method" to method, "status" to status,
-    "note" to note, "attachments" to attachments, "createdAt" to createdAt,
+    "note" to note, "attachments" to attachments, "createdAt" to createdAt, "createdBy" to createdBy,
 )
 
 fun DocumentSnapshot.toDutyType() = DutyType(
@@ -122,7 +126,7 @@ fun DocumentSnapshot.toMedia() = MediaMeta(
     str("thumb"), long("durationMs"), long("createdAt"),
 )
 
-fun DocumentSnapshot.toActivity() = Activity(id, str("uid"), str("text"), long("at"))
+fun DocumentSnapshot.toActivity() = Activity(id, str("uid"), str("text"), long("at"), strList("people"))
 
 fun DocumentSnapshot.toCategory() = Category(id, str("name"), str("icon").ifEmpty { "other" }, int("colorIndex"), str("kind").ifEmpty { EntryType.EXPENSE })
 

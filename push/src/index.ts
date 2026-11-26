@@ -10,7 +10,7 @@
 
 import { accessToken, Firestore, googleKeys, sendFcm, verifyIdToken, type ServiceAccount } from "./google.ts";
 import {
-  clean, dutyPushes, excusePushes, expensePushes, ledgerOf, MAX_BODY, parseRequest, paymentPushes, strList,
+  activityPushes, clean, dutyPushes, excusePushes, expensePushes, ledgerOf, MAX_BODY, parseRequest, paymentPushes, strList,
   type Ctx, type Push,
 } from "./logic.ts";
 
@@ -65,7 +65,8 @@ export default {
     const members = strList(flat.memberIds);
     if (!members.includes(uid)) return json(403, { error: "not a member" });
 
-    const status = typeof doc.status === "string" ? doc.status : "";
+    // Each version of an item notifies once (an edit later on is a new version).
+    const status = [doc.status, doc.updatedAt, doc.createdAt, doc.at].map((v) => String(v ?? "")).join(".");
     const cached = await caches.default.match(dedupeKey(req.path, status));
     if (cached) return json(200, { sent: 0, duplicate: true });
 
@@ -90,6 +91,7 @@ export default {
       case "expense": pushes = expensePushes(doc, req.path, ctx); break;
       case "payment": pushes = paymentPushes(doc, req.path, ctx); break;
       case "excuse": pushes = excusePushes(doc, req.path, ctx); break;
+      case "activity": pushes = activityPushes(doc, typeof flat.name === "string" ? flat.name : "", req.path, ctx); break;
       case "duty": {
         const type = typeof doc.typeId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(doc.typeId)
           ? await db.get(`flats/${req.flatId}/dutyTypes/${doc.typeId}`) : null;

@@ -110,7 +110,7 @@ data class Totals(
     val v: Int = 0,
 ) {
     val built: Boolean get() = v >= VERSION
-    companion object { const val VERSION = 1 }
+    companion object { const val VERSION = 2 }
 }
 
 object ExpenseKind {
@@ -138,6 +138,9 @@ data class Expense(
     val account: String = "",
     /** Duty covers only: the advance this payment came from (checked by the security rules). */
     val advanceId: String = "",
+    /** Who last edited it, and when (anyone in the ledger can edit; others are notified). */
+    val updatedBy: String = "",
+    val updatedAt: Long = 0,
 )
 
 object EntryType {
@@ -160,6 +163,8 @@ data class Settlement(
     val note: String,
     val attachments: List<String>,
     val createdAt: Long,
+    /** Who recorded it (anyone in the ledger can record a payment between any two people). */
+    val createdBy: String = "",
 )
 
 /** One place in a duty turn, used to work out paid cover from a buy-out advance. */
@@ -255,7 +260,7 @@ data class MediaMeta(
     val createdAt: Long,
 )
 
-data class Activity(val id: String, val uid: String, val text: String, val at: Long)
+data class Activity(val id: String, val uid: String, val text: String, val at: Long, val people: List<String> = emptyList())
 
 /** A spending or income category. Built-ins have id "" and can't be edited. */
 data class Category(

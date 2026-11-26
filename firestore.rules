@@ -52,8 +52,13 @@ service cloud.firestore {
     function validSettlement(d) {
       return d.from is string && d.to is string && d.from != d.to && amount(d.amount)
         && str(d.method, 24) && str(d.note, 500) && list(d.attachments, 10)
-        && d.status in ['PENDING', 'CONFIRMED'];
+        && d.status in ['PENDING', 'CONFIRMED'] && optStr(d, 'createdBy', 128);
     }
+
+    // A normal shared expense (not a duty cover), which anyone in its ledger may edit or delete.
+    function sharedEditable(d) { return !('kind' in d) || d.kind == 'EXPENSE'; }
+    // An edit must be stamped with the editor (who is then shown and notifies the others).
+    function editedBy(d) { return d.get('updatedBy', me()) == me() && d.get('updatedAt', 0) is int; }
 
     function validCover(f, g, d) {
       let advPath = /databases/$(db)/documents/flats/$(f)/advances/$(d.advanceId);
@@ -199,10 +204,14 @@ service cloud.firestore {
           allow create: if isMember(f) && validExpense(request.resource.data)
             && request.resource.data.createdBy == me()
             && (inGroup(f, g) || validCover(f, g, request.resource.data));
+          // Anyone in the group can edit or delete a normal expense (everyone is notified). Duty covers
+          // stay with whoever posted them (or the admin), since they're tied to an advance.
           allow update: if isMember(f) && inGroup(f, g) && validExpense(request.resource.data)
             && request.resource.data.createdBy == resource.data.createdBy
-            && (resource.data.createdBy == me() || isAdmin(f));
-          allow delete: if isMember(f) && inGroup(f, g) && (resource.data.createdBy == me() || isAdmin(f));
+            && editedBy(request.resource.data)
+            && (sharedEditable(resource.data) || resource.data.createdBy == me() || isAdmin(f));
+          allow delete: if isMember(f) && inGroup(f, g)
+            && (sharedEditable(resource.data) || resource.data.createdBy == me() || isAdmin(f));
         }
         match /meta/{doc} {
           allow read: if isMember(f) && inGroup(f, g);
@@ -211,13 +220,13 @@ service cloud.firestore {
         }
         match /settlements/{s} {
           allow read: if isMember(f) && inGroup(f, g);
-          // Only someone in the payment can record it, and only the receiver can mark it CONFIRMED.
+          // Anyone in the group records or removes any payment between group members; it counts at once.
+          // (Phones on 0.2.8 or older send no createdBy and may send PENDING; both still count.)
           allow create: if isMember(f) && inGroup(f, g) && validSettlement(request.resource.data)
-            && me() in [request.resource.data.from, request.resource.data.to]
-            && (request.resource.data.status == 'PENDING' || request.resource.data.to == me());
+            && request.resource.data.get('createdBy', me()) == me();
           allow update: if isMember(f) && inGroup(f, g) && onlyChanges(['status'])
-            && request.resource.data.status == 'CONFIRMED' && resource.data.to == me();
-          allow delete: if isMember(f) && inGroup(f, g) && me() in [resource.data.from, resource.data.to];
+            && request.resource.data.status == 'CONFIRMED';
+          allow delete: if isMember(f) && inGroup(f, g);
         }
       }
 
@@ -232,8 +241,8 @@ service cloud.firestore {
           allow create: if isMember(f) && me() in p.split('_') && validExpense(request.resource.data)
             && request.resource.data.createdBy == me();
           allow update: if isMember(f) && me() in p.split('_') && validExpense(request.resource.data)
-            && resource.data.createdBy == me() && request.resource.data.createdBy == me();
-          allow delete: if isMember(f) && me() in p.split('_') && resource.data.createdBy == me();
+            && request.resource.data.createdBy == resource.data.createdBy && editedBy(request.resource.data);
+          allow delete: if isMember(f) && me() in p.split('_');
         }
         match /meta/{doc} {
           allow read: if isMember(f) && me() in p.split('_');
@@ -242,9 +251,10 @@ service cloud.firestore {
         match /settlements/{id} {
           allow read: if isMember(f) && me() in p.split('_');
           allow create: if isMember(f) && me() in p.split('_') && validSettlement(request.resource.data)
-            && (request.resource.data.status == 'PENDING' || request.resource.data.to == me());
-          allow update: if isMember(f) && onlyChanges(['status']) && request.resource.data.status == 'CONFIRMED' && resource.data.to == me();
-          allow delete: if isMember(f) && me() in [resource.data.from, resource.data.to];
+            && request.resource.data.get('createdBy', me()) == me()
+            && [request.resource.data.from, request.resource.data.to].hasAll(p.split('_'));
+          allow update: if isMember(f) && me() in p.split('_') && onlyChanges(['status']) && request.resource.data.status == 'CONFIRMED';
+          allow delete: if isMember(f) && me() in p.split('_');
         }
       }
 
@@ -326,7 +336,8 @@ service cloud.firestore {
 
       match /activity/{a} {
         allow read: if isMember(f);
-        allow create: if isMemberAfter(f) && request.resource.data.uid == me() && str(request.resource.data.text, 200);
+        allow create: if isMemberAfter(f) && request.resource.data.uid == me() && str(request.resource.data.text, 200)
+          && (!('people' in request.resource.data) || list(request.resource.data.people, 50));
         allow update, delete: if false;
       }
     }

@@ -58,14 +58,9 @@ class TotalsTest {
                             if (r.nextBoolean()) SettlementStatus.CONFIRMED else SettlementStatus.PENDING, "", emptyList(), 0)
                         settlements[s.id] = s; add(running, Balances.impact(s))
                     }
-                    5 -> settlements.keys.randomOrNull(r)?.let { id -> // confirm or delete
-                        val s = settlements.getValue(id)
-                        if (s.status == SettlementStatus.PENDING && r.nextBoolean()) {
-                            val c = s.copy(status = SettlementStatus.CONFIRMED); settlements[id] = c
-                            add(running, Balances.impact(c))
-                        } else {
-                            settlements.remove(id); add(running, Balances.delta(emptyMap(), Balances.impact(s)))
-                        }
+                    5 -> settlements.keys.randomOrNull(r)?.let { id -> // anyone removes a payment
+                        val s = settlements.remove(id)
+                        add(running, Balances.delta(emptyMap(), Balances.impact(s)))
                     }
                 }
                 assertEquals(clean(Balances.net(expenses.values.toList(), settlements.values.toList())), clean(running))
@@ -102,10 +97,11 @@ class TotalsTest {
     }
 
     @Test
-    fun pendingPaymentsDontMoveTotals() {
+    fun everyPaymentCountsStraightAway() {
+        // Payments no longer wait for the receiver to confirm; old PENDING ones count too.
         val s = Settlement("s", "a", "b", 100, "Cash", SettlementStatus.PENDING, "", emptyList(), 0)
-        assertEquals(emptyMap<String, Long>(), Balances.impact(s))
-        assertEquals(mapOf("a" to 100L, "b" to -100L), Balances.impact(s.copy(status = SettlementStatus.CONFIRMED)))
+        assert(Balances.impact(s) == mapOf("a" to 100L, "b" to -100L))
+        assert(Balances.net(emptyList(), listOf(s)) == mapOf("a" to 100L, "b" to -100L))
     }
 
     private fun <T> Collection<T>.randomOrNull(r: Random): T? = if (isEmpty()) null else elementAt(r.nextInt(size))

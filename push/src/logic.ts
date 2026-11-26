@@ -1,7 +1,7 @@
 // Pure logic for the push Worker: request parsing, checks and message wording.
 // No network or crypto here, so it's unit-tested directly (test/logic.test.ts).
 
-export type Event = "expense" | "payment" | "excuse" | "duty";
+export type Event = "expense" | "payment" | "excuse" | "duty" | "activity";
 
 export interface NotifyRequest {
   event: Event;
@@ -25,6 +25,7 @@ const PATHS: Record<Event, RegExp> = {
   payment: new RegExp(`^flats/(${ID})/(groups|pairs)/(${ID})/settlements/(${ID})$`),
   excuse: new RegExp(`^flats/(${ID})/excuses/(${ID})$`),
   duty: new RegExp(`^flats/(${ID})/dutyLogs/(${ID})$`),
+  activity: new RegExp(`^flats/(${ID})/activity/(${ID})$`),
 };
 
 export const MAX_BODY = 2048;
@@ -36,7 +37,7 @@ export function parseRequest(raw: unknown): NotifyRequest | string {
   if (typeof raw !== "object" || raw === null) return "bad body";
   const o = raw as Record<string, unknown>;
   const event = o.event;
-  if (event !== "expense" && event !== "payment" && event !== "excuse" && event !== "duty") return "bad event";
+  if (event !== "expense" && event !== "payment" && event !== "excuse" && event !== "duty" && event !== "activity") return "bad event";
   const path = o.path;
   if (typeof path !== "string" || path.length > 400) return "bad path";
   const m = PATHS[event].exec(path);
@@ -104,10 +105,16 @@ const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const others = (ids: Iterable<string>, ctx: Ctx) =>
   [...new Set(ids)].filter((u) => u !== ctx.caller && ctx.members.includes(u));
 
-/** A new shared expense: tells each person in it what it means for them. */
+/**
+ * A shared expense was added or edited (anyone in a ledger can edit any expense). Tells each
+ * other person in it what it now means for them.
+ */
 export function expensePushes(e: Doc, path: string, ctx: Ctx): Push[] | string {
-  if (str(e.createdBy) !== ctx.caller) return "not yours";
-  if (ctx.now - num(e.createdAt) > FRESH_MS) return "not new";
+  const edited = str(e.updatedBy) !== "";
+  const actor = edited ? str(e.updatedBy) : str(e.createdBy);
+  const when = edited ? num(e.updatedAt) : num(e.createdAt);
+  if (actor !== ctx.caller) return "not yours";
+  if (ctx.now - when > FRESH_MS) return "not new";
   if (str(e.kind) === "DUTY_COVER") return "duty cover";
   const payers = numMap(e.payers);
   const shares = numMap(e.shares);
@@ -118,30 +125,45 @@ export function expensePushes(e: Doc, path: string, ctx: Ctx): Push[] | string {
     const tail = impact < 0 ? `you owe ${money(-impact, ctx.currency)}`
       : impact > 0 ? `you're owed ${money(impact, ctx.currency)}`
       : `total ${money(num(e.amount), ctx.currency)}`;
-    return { uid, title: ctx.ledgerTitle(uid), body: `${who} added ${title} · ${tail}`, tag: path };
+    return { uid, title: ctx.ledgerTitle(uid), body: `${who} ${edited ? "edited" : "added"} ${title} · ${tail}`, tag: path };
   });
 }
 
-/** A payment: the receiver is asked to confirm; once confirmed, the payer hears back. */
+/**
+ * A payment was recorded. Anyone in the ledger can record one between any two people, and it
+ * counts at once, so the payer and receiver are both told (except whoever recorded it).
+ */
 export function paymentPushes(s: Doc, path: string, ctx: Ctx): Push[] | string {
-  const from = str(s.from), to = str(s.to), status = str(s.status);
+  const from = str(s.from), to = str(s.to);
+  const recorder = str(s.createdBy) || from;
+  if (recorder !== ctx.caller) return "not yours";
+  if (ctx.now - num(s.createdAt) > FRESH_MS) return "not new";
   const amount = money(num(s.amount), ctx.currency);
-  if (status === "PENDING") {
-    if (from !== ctx.caller) return "not yours";
-    if (ctx.now - num(s.createdAt) > FRESH_MS) return "not new";
-    return others([to], ctx).map((uid) => ({
-      uid, title: "Confirm a payment", tag: path,
-      body: `${clean(ctx.name(from), 40)} says they paid you ${amount}. Tap to confirm.`,
-    }));
-  }
-  if (status === "CONFIRMED") {
-    if (to !== ctx.caller) return "not yours";
-    return others([from], ctx).map((uid) => ({
-      uid, title: "Payment confirmed", tag: path,
-      body: `${clean(ctx.name(to), 40)} confirmed your payment of ${amount}.`,
-    }));
-  }
-  return "bad status";
+  const by = clean(ctx.name(ctx.caller), 40);
+  const tail = (ctx.caller === from || ctx.caller === to) ? "" : ` (recorded by ${by})`;
+  return others([from, to], ctx).map((uid) => ({
+    uid, title: ctx.ledgerTitle(uid), tag: path,
+    body: uid === to
+      ? `${clean(ctx.name(from), 40)} paid you ${amount}${tail}`
+      : `You paid ${clean(ctx.name(to), 40)} ${amount}${tail}`,
+  }));
+}
+
+/**
+ * Something was removed (an expense or a payment). The deleted item can't be read any more, so
+ * the app writes a short line to the home's activity feed and this sends that line to the people
+ * it names (or the whole home). The caller must have written it, just now.
+ */
+export function activityPushes(a: Doc, homeName: string, path: string, ctx: Ctx): Push[] | string {
+  if (str(a.uid) !== ctx.caller) return "not yours";
+  if (ctx.now - num(a.at) > FRESH_MS) return "not new";
+  const text = clean(a.text, 160);
+  if (!text) return "empty";
+  const people = strList(a.people);
+  return others(people.length ? people : ctx.members, ctx).map((uid) => ({
+    uid, title: clean(homeName, 40) || "FairSplit", tag: path,
+    body: `${clean(ctx.name(ctx.caller), 40)} ${text}`,
+  }));
 }
 
 /** An excuse request: everyone else in the home can vote. */

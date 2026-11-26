@@ -78,7 +78,6 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
         error = when {
             a == null || a <= 0 -> "Enter an amount"
             from == to -> "Pick two different people"
-            me != from && me != to -> "You can only record payments you made or received"
             else -> null
         }
         if (error != null) return
@@ -97,7 +96,7 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
             SoftField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
             SectionLabel("Screenshot or voice note")
             AttachmentPicker(vm, drafts)
-            Caption(if (me == to) "You're the receiver, so it counts straight away." else "${vm.name(to)} confirms it before it counts.")
+            Caption("It counts straight away. ${if (me == from || me == to) "The other person is" else "${vm.name(from)} and ${vm.name(to)} are"} notified, and anyone in this ledger can remove it if it's wrong.")
         }
     }
 }
