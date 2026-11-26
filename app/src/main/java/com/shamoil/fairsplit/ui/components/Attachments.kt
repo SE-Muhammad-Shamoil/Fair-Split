@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.components
 
+import com.shamoil.fairsplit.ui.components.FitText
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -248,7 +249,7 @@ fun AttachmentList(vm: AppViewModel, ids: List<String>, modifier: Modifier = Mod
     viewing?.let { b ->
         AlertDialog(
             onDismissRequest = { viewing = null },
-            confirmButton = { TextButton(onClick = { viewing = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { viewing = null }) { FitText("Close") } },
             text = { Image(b.asImageBitmap(), "Photo", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) },
         )
     }

@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -336,8 +337,8 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
         val state = rememberDatePickerState(initialSelectedDateMillis = date)
         DatePickerDialog(
             onDismissRequest = { showDate = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { FitText("OK") } },
+            dismissButton = { TextButton(onClick = { showDate = false }) { FitText("Cancel") } },
         ) { DatePicker(state) }
     }
 }

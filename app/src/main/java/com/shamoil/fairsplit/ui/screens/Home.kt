@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
 import com.shamoil.fairsplit.ui.components.bob
 import com.shamoil.fairsplit.ui.components.appear
@@ -102,7 +104,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 Caption(f.name)
                 val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                 val hello = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
-                Text("$hello, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                FitText("$hello, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
                 Caption("Here's your home today", style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -112,8 +114,8 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 Text("Know when it's your turn", style = MaterialTheme.typography.titleSmall)
                 Caption("Get a notification when someone adds an expense, sends you a payment to confirm, or it's your turn for a duty.")
                 Row {
-                    TextButton(onClick = { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Turn on") }
-                    TextButton(onClick = vm::dismissNotifyPrompt) { Text("Not now") }
+                    TextButton(onClick = { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { FitText("Turn on") }
+                    TextButton(onClick = vm::dismissNotifyPrompt) { FitText("Not now") }
                 }
             }
         }
@@ -222,8 +224,11 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                         Row(Modifier.padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Icon(dutyIcon(b.type.icon), null, Modifier.size(20.dp), tint = onCard)
                             Spacer(Modifier.width(Space.sm))
-                            Text(b.type.name, style = MaterialTheme.typography.titleSmall, color = onCard, modifier = Modifier.weight(1f))
-                            Caption(if (b.nextUp.isEmpty()) "nobody free" else b.nextUp.joinToString(" & ") { vm.name(it) }, color = onCard)
+                            Text(b.type.name, style = MaterialTheme.typography.titleSmall, color = onCard, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Caption(
+                                if (b.nextUp.isEmpty()) "nobody free" else b.nextUp.joinToString(" & ") { vm.name(it) },
+                                Modifier.weight(1f, fill = false), color = onCard, maxLines = 1,
+                            )
                         }
                     }
                     if (active.any { me in it.nextUp }) {
@@ -233,7 +238,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 }
                 VSpace(Space.md)
                 Button(onClick = { nav.go(Routes.DUTIES) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (active.isEmpty()) "Set up duties" else "Open duties")
+                    FitText(if (active.isEmpty()) "Set up duties" else "Open duties")
                 }
             }
         }
@@ -256,7 +261,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 Avatar(vm.member(a.uid), 36.dp)
                 Spacer(Modifier.width(Space.md))
                 Text("${vm.name(a.uid)} ${a.text}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Caption(agoPhrase(a.at))
+                FitText(agoPhrase(a.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -269,7 +274,7 @@ private fun KindTile(kind: LedgerKind, amount: Long, modifier: Modifier, signed:
     AppCard(modifier, container = bg, onClick = onClick) {
         Icon(kind.icon, null, Modifier.size(22.dp), tint = fg)
         VSpace(Space.sm)
-        Text(kind.title, style = MaterialTheme.typography.labelLarge, color = fg)
+        FitText(kind.title, style = MaterialTheme.typography.labelLarge, color = fg)
         MoneyText(amount, signed = signed, style = MaterialTheme.typography.titleSmall, plainColor = fg, animate = true)
     }
 }

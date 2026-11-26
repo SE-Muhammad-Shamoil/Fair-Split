@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.FitText
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import com.shamoil.fairsplit.ui.components.softChipColors
 import com.shamoil.fairsplit.ui.components.IconBadge
@@ -174,7 +176,7 @@ fun DutiesScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     IconBadge(dutyIcon(b.type.icon), size = 44.dp)
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
-                        Text(b.type.name, style = MaterialTheme.typography.titleMedium)
+                        Text(b.type.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Caption(
                             (if (b.type.perTurn == 1) "1 person a turn" else "${b.type.perTurn} people a turn") +
                                 if (b.lastAt > 0) " · last done ${agoPhrase(b.lastAt)}" else " · not done yet"
@@ -219,7 +221,7 @@ fun DutiesScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     Avatar(m, 32.dp)
                     Spacer(Modifier.width(Space.sm))
                     Column(Modifier.width(96.dp)) {
-                        Text(vm.name(m.uid), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(vm.name(m.uid), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when {
                             Duty.isExcused(m.uid, now, excuses) -> Caption("Excused")
                             Duty.isAway(m.uid, now, away) -> Caption("Away")
@@ -252,7 +254,7 @@ fun DutiesScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
         if (myAway.isNotEmpty()) {
             item { SectionLabel("You're marked away") }
             items(myAway, key = { "aw" + it.id }) { a ->
-                AppCard { Row2({ Text("${fmtDay(a.from)} – ${fmtDay(a.to)}") }, { TextButton(onClick = { vm.endAway(a) }) { Text("I'm back") } }) }
+                AppCard { Row2({ Text("${fmtDay(a.from)} – ${fmtDay(a.to)}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, { TextButton(onClick = { vm.endAway(a) }) { FitText("I'm back") } }) }
             }
         }
 
@@ -275,8 +277,8 @@ fun DutiesScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     AttachmentList(vm, e.attachments, Modifier.padding(top = Space.xs))
                     if (e.status == ExcuseStatus.PENDING && e.uid != me) {
                         Row {
-                            TextButton(onClick = { vm.voteExcuse(e, true) }, enabled = me !in e.approvals) { Text(if (me in e.approvals) "Approved" else "Approve") }
-                            TextButton(onClick = { vm.voteExcuse(e, false) }, enabled = me !in e.rejections) { Text(if (me in e.rejections) "Rejected" else "Reject") }
+                            TextButton(onClick = { vm.voteExcuse(e, true) }, enabled = me !in e.approvals) { FitText(if (me in e.approvals) "Approved" else "Approve") }
+                            TextButton(onClick = { vm.voteExcuse(e, false) }, enabled = me !in e.rejections) { FitText(if (me in e.rejections) "Rejected" else "Reject") }
                         }
                     }
                 }
@@ -293,7 +295,7 @@ fun DutiesScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     IconBadge(dutyIcon(type?.icon ?: "star"), size = 32.dp, container = MaterialTheme.colorScheme.surfaceContainerHigh, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
-                        Text("${type?.name ?: "Duty"} · ${log.doers.joinToString(" + ") { vm.name(it) }}", style = MaterialTheme.typography.titleSmall)
+                        Text("${type?.name ?: "Duty"} · ${log.doers.joinToString(" + ") { vm.name(it) }}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val notes = mutableListOf<String>()
                         val paidFor = log.credits.filter { it !in log.doers }
                         paidFor.forEach { notes += "paid cover for ${vm.name(it)}" }
@@ -346,9 +348,9 @@ private fun MarkDoneDialog(vm: AppViewModel, board: DutyBoard, onDismiss: () -> 
             TextButton(onClick = {
                 if (doers.isEmpty()) { error = "Pick who did it"; return@TextButton }
                 vm.markDuty(board, doers.toList(), note.trim(), drafts.toList(), onDismiss)
-            }) { Text("Mark done") }
+            }) { FitText("Mark done") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     )
 }
 
@@ -391,9 +393,9 @@ private fun DutyTypeDialog(vm: AppViewModel, t: DutyType, onDismiss: () -> Unit)
             TextButton(onClick = {
                 if (name.isBlank()) { error = "Give the duty a name"; return@TextButton }
                 vm.saveDutyType(t.copy(name = name.trim(), icon = icon, perTurn = perTurn, active = active), onDismiss)
-            }) { Text("Save") }
+            }) { FitText("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     )
 }
 
@@ -410,9 +412,9 @@ fun AwayDialog(onDismiss: () -> Unit, onPick: (Long, Long) -> Unit) {
                     if (s != null && e != null) onPick(s, endOfDay(e))
                 },
                 enabled = state.selectedStartDateMillis != null,
-            ) { Text("Save") }
+            ) { FitText("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     ) {
         DateRangePicker(state, Modifier.height(480.dp), title = { Text("When are you away?", Modifier.padding(Space.lg)) })
     }

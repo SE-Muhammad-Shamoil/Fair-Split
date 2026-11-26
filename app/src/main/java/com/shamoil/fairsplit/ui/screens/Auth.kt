@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.FitText
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +71,7 @@ fun SignInScreen() {
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (busy) "Signing in…" else "Sign in with Google") }
+            ) { FitText(if (busy) "Signing in…" else "Sign in with Google") }
             ErrorText(error)
         }
     }
@@ -88,7 +89,7 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Space.xl),
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Text("Set up your home", style = MaterialTheme.typography.headlineSmall)
+        FitText("Set up your home", style = MaterialTheme.typography.headlineSmall)
         Caption("Signed in as ${session.email}")
         SoftField(
             name, { name = it }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -114,7 +115,7 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
                     vm.joinFlat(Validate.clean(name), code) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Join home") }
+            ) { FitText("Join home") }
         }
 
         SectionLabel("Or start a new home")
@@ -134,7 +135,7 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
                     vm.createFlat(Validate.clean(name), Validate.clean(flatName)) { error = it; busy = false }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Create home") }
+            ) { FitText("Create home") }
             Caption("You'll be the admin and get an invite code to share.")
         }
         ErrorText(error)
@@ -142,9 +143,9 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
         val activity = LocalContext.current as Activity
         val scope = rememberCoroutineScope()
         var confirmDelete by remember { mutableStateOf(false) }
-        TextButton(onClick = { scope.launch { GoogleSignIn.signOut(activity) } }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+        TextButton(onClick = { scope.launch { GoogleSignIn.signOut(activity) } }, modifier = Modifier.fillMaxWidth()) { FitText("Sign out") }
         TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Delete my account", color = MaterialTheme.colorScheme.error)
+            FitText("Delete my account", color = MaterialTheme.colorScheme.error)
         }
         if (confirmDelete) {
             AlertDialog(
@@ -153,10 +154,10 @@ fun OnboardingScreen(vm: AppViewModel, session: Session.NoFlat) {
                 text = { Text("This permanently deletes your personal ledger, budgets, goals, accounts and sign-in. It can't be undone.") },
                 confirmButton = {
                     TextButton(onClick = { confirmDelete = false; vm.deleteAccount { scope.launch { GoogleSignIn.signOut(activity) } } }) {
-                        Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                        FitText("Delete forever", color = MaterialTheme.colorScheme.error)
                     }
                 },
-                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { FitText("Cancel") } },
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.components
 
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -71,13 +72,13 @@ fun UpdateDialog(state: UpdateState, onUpdate: () -> Unit, onAllow: () -> Unit, 
         confirmButton = {
             when (state) {
                 is UpdateState.Downloading -> Unit
-                is UpdateState.NeedsPermission -> TextButton(onClick = onAllow) { Text("Allow") }
-                is UpdateState.Failed -> TextButton(onClick = onUpdate) { Text("Try again") }
-                else -> TextButton(onClick = onUpdate) { Text("Update") }
+                is UpdateState.NeedsPermission -> TextButton(onClick = onAllow) { FitText("Allow") }
+                is UpdateState.Failed -> TextButton(onClick = onUpdate) { FitText("Try again") }
+                else -> TextButton(onClick = onUpdate) { FitText("Update") }
             }
         },
         dismissButton = {
-            if (state !is UpdateState.Downloading) TextButton(onClick = onLater) { Text("Later") }
+            if (state !is UpdateState.Downloading) TextButton(onClick = onLater) { FitText("Later") }
         },
     )
 }

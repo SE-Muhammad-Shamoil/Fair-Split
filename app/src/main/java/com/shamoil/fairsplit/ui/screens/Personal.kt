@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -139,7 +141,7 @@ fun PersonalScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState) {
         actions = { IconButton(onClick = { vm.exportPersonalCsv(context) }) { Icon(Icons.Filled.FileDownload, "Export to CSV") } },
         floatingActionButton = {
             if (tab != PersonalTab.GOALS) ExtendedFloatingActionButton(
-                onClick = { nav.addExpense(LedgerRef.Personal(me)) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
+                onClick = { nav.addExpense(LedgerRef.Personal(me)) }, icon = { Icon(Icons.Filled.Add, null) }, text = { FitText("Add") },
             )
         },
     ) { padding ->
@@ -149,14 +151,15 @@ fun PersonalScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState) {
                     SegmentedButton(
                         selected = tab == t, onClick = { tab = t },
                         shape = SegmentedButtonDefaults.itemShape(i, PersonalTab.entries.size),
-                        label = { Text(t.label, maxLines = 1) },
+                        icon = {},
+                        label = { FitText(t.label) },
                     )
                 }
             }
             if (tab != PersonalTab.GOALS) {
                 Row(Modifier.padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { offset-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-                    Text(monthTitle.format(Date(monthRange(offset).first)), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(monthTitle.format(Date(monthRange(offset).first)), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = { offset++ }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
                 }
             }
@@ -223,8 +226,8 @@ private fun Overview(vm: AppViewModel, nav: Nav, offset: Int) {
         }
         itemsIndexed(lines.take(5), key = { _, l -> "b" + l.category }) { i, l ->
             Column(Modifier.appear(i + 1)) {
-                Row2({ Icon(categoryIcon(l.category), null, Modifier.size(18.dp)); Spacer(Modifier.width(Space.sm)); Text(l.category, style = MaterialTheme.typography.bodyMedium) }, {
-                    Caption("${Money.format(l.spent)} of ${Money.format(l.limit)}", color = if (l.over) status.negative else MaterialTheme.colorScheme.onSurfaceVariant)
+                Row2({ Icon(categoryIcon(l.category), null, Modifier.size(18.dp)); Spacer(Modifier.width(Space.sm)); Text(l.category, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
+                    FitText("${Money.format(l.spent)} of ${Money.format(l.limit)}", style = MaterialTheme.typography.bodySmall, color = if (l.over) status.negative else MaterialTheme.colorScheme.onSurfaceVariant)
                 })
                 VSpace(Space.xs)
                 ShareBar(l.fraction.coerceAtMost(1f), color = when {
@@ -241,7 +244,7 @@ private fun Overview(vm: AppViewModel, nav: Nav, offset: Int) {
             val maxCat = byCat.first().second.coerceAtLeast(1L)
             items(byCat.take(6), key = { "c" + it.first }) { (cat, amt) ->
                 Column {
-                    Row2({ Icon(categoryIcon(cat), null, Modifier.size(18.dp)); Spacer(Modifier.width(Space.sm)); Text(cat, style = MaterialTheme.typography.bodyMedium) }, {
+                    Row2({ Icon(categoryIcon(cat), null, Modifier.size(18.dp)); Spacer(Modifier.width(Space.sm)); Text(cat, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
                         MoneyText(amt, style = MaterialTheme.typography.bodyMedium)
                     })
                     ShareBar(amt.toFloat() / maxCat, color = MaterialTheme.colorScheme.secondary)
@@ -260,7 +263,7 @@ private fun Overview(vm: AppViewModel, nav: Nav, offset: Int) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(categoryIcon(a.icon), size = 36.dp)
                     Spacer(Modifier.width(Space.md))
-                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     MoneyText(balances[a.name] ?: a.opening, style = MaterialTheme.typography.titleSmall, colored = (balances[a.name] ?: 0) < 0)
                 }
             }
@@ -293,12 +296,12 @@ private fun AccountDialog(vm: AppViewModel, a: Account, onDismiss: () -> Unit) {
                 Validate.name(name, "account name")?.let { error = it; return@TextButton }
                 val o = if (opening.isBlank()) 0L else Money.parse(opening) ?: run { error = "Check the starting balance"; return@TextButton }
                 vm.saveAccount(a.copy(name = Validate.clean(name), icon = icon, opening = o), onDismiss)
-            }) { Text("Save") }
+            }) { FitText("Save") }
         },
         dismissButton = {
             Row {
-                if (a.id.isNotEmpty()) TextButton(onClick = { vm.deleteAccount(a); onDismiss() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (a.id.isNotEmpty()) TextButton(onClick = { vm.deleteAccount(a); onDismiss() }) { FitText("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { FitText("Cancel") }
             }
         },
     )
@@ -343,7 +346,7 @@ private fun Activity(vm: AppViewModel, nav: Nav, offset: Int) {
                         )
                         Spacer(Modifier.width(Space.md))
                         Column(Modifier.weight(1f)) {
-                            Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Caption(listOf(e.category, e.account).filter { it.isNotBlank() }.joinToString(" · "))
                         }
                         MoneyText(if (income) e.amount else -e.amount, signed = true, colored = true, style = MaterialTheme.typography.titleSmall)
@@ -403,13 +406,13 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
                         Caption("Split your monthly income across categories so you know what you can spend.", color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                     VSpace()
-                    FilledTonalButton(onClick = { inputs.clear(); editing = true }) { Text(if (budgets.isEmpty()) "Plan my budget" else "Edit the split") }
+                    FilledTonalButton(onClick = { inputs.clear(); editing = true }) { FitText(if (budgets.isEmpty()) "Plan my budget" else "Edit the split") }
                 }
             }
             if (lines.isEmpty()) item { EmptyState("No budgets yet", "Plan your budget to see spending against each category.") }
             itemsIndexed(lines, key = { _, l -> "l" + l.category }) { i, l ->
                 AppCard(Modifier.appear(i + 1)) {
-                    Row2({ IconBadge(categoryIcon(l.category), size = 32.dp); Spacer(Modifier.width(Space.md)); Text(l.category, style = MaterialTheme.typography.titleSmall) }, {
+                    Row2({ IconBadge(categoryIcon(l.category), size = 32.dp); Spacer(Modifier.width(Space.md)); Text(l.category, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
                         Column(horizontalAlignment = Alignment.End) {
                             MoneyText(l.left, style = MaterialTheme.typography.titleSmall, plainColor = if (l.over) status.negative else MaterialTheme.colorScheme.onSurface)
                             Caption(if (l.over) "over" else "left")
@@ -434,13 +437,13 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
                         inputs.clear()
                         plan.forEach { (k, v) -> inputs[k] = if (byPercent) "%.1f".format(Locale.US, v * 100.0 / income) else Money.toInput(v) }
                         error = null
-                    }) { Text("Start from 50/30/20") }
+                    }) { FitText("Start from 50/30/20") }
                     Caption("50% needs, 30% wants, 20% savings. Adjust anything after.")
                 }
             }
             item {
                 AppCard(container = if (left < 0) status.negativeBg else MaterialTheme.colorScheme.secondaryContainer) {
-                    Row2({ Text(if (left >= 0) "Left to allot" else "Over-allotted", style = MaterialTheme.typography.titleSmall) }, {
+                    Row2({ FitText(if (left >= 0) "Left to allot" else "Over-allotted", style = MaterialTheme.typography.titleSmall) }, {
                         MoneyText(kotlin.math.abs(left), style = MaterialTheme.typography.titleMedium, animate = true)
                     })
                 }
@@ -450,7 +453,7 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
                     IconBadge(categoryIcon(c.icon), size = 32.dp)
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
-                        Text(c.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(c.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val s = spent[c.name] ?: 0L
                         if (s > 0) Caption("${Money.format(s)} spent")
                     }
@@ -466,12 +469,12 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
                 TextButton(onClick = { newCategory = Category("", "", "other", 0, EntryType.EXPENSE) }) { IconText(Icons.Filled.Add, "Add a category") }
                 ErrorText(error)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    TextButton(onClick = { editing = false; inputs.clear() }) { Text("Cancel") }
+                    TextButton(onClick = { editing = false; inputs.clear() }) { FitText("Cancel") }
                     FilledTonalButton(onClick = {
                         if (income <= 0) { error = "Enter your monthly income"; return@FilledTonalButton }
                         val limits = categories.associate { it.name to (allotted()[it.name] ?: 0L) } + budgets.filter { b -> categories.none { it.name == b.category } }.associate { it.category to 0L }
                         vm.saveBudgetPlan(income, limits) { editing = false; inputs.clear() }
-                    }) { Text("Save budget") }
+                    }) { FitText("Save budget") }
                 }
             }
         }
@@ -511,7 +514,7 @@ private fun GoalsTab(vm: AppViewModel) {
                     IconBadge(Icons.Filled.Savings, size = 44.dp, container = status.positiveBg, tint = status.positive)
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
-                        Text(g.name, style = MaterialTheme.typography.titleMedium)
+                        Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Caption("${Money.format(g.saved)} of ${Money.format(g.target)}" + if (frac >= 1f) " · reached!" else "")
                     }
                     Text("${(frac * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = status.positive)
@@ -554,12 +557,12 @@ private fun GoalDialog(vm: AppViewModel, g: Goal, onDismiss: () -> Unit) {
                 val t = Money.parse(target)
                 Validate.amount(t)?.let { error = it; return@TextButton }
                 vm.saveGoal(g.copy(name = Validate.clean(name), target = t!!), onDismiss)
-            }) { Text("Save") }
+            }) { FitText("Save") }
         },
         dismissButton = {
             Row {
-                if (g.id.isNotEmpty()) TextButton(onClick = { vm.deleteGoal(g); onDismiss() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (g.id.isNotEmpty()) TextButton(onClick = { vm.deleteGoal(g); onDismiss() }) { FitText("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { FitText("Cancel") }
             }
         },
     )
@@ -588,9 +591,9 @@ private fun AddToGoalDialog(vm: AppViewModel, g: Goal, onDismiss: () -> Unit) {
                 val a = Money.parse(amount)
                 Validate.amount(a)?.let { error = it; return@TextButton }
                 vm.addToGoal(g, a!!, account); onDismiss()
-            }) { Text("Add") }
+            }) { FitText("Add") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     )
 }
 
@@ -660,7 +663,7 @@ fun AddPersonalScreen(vm: AppViewModel, editId: String?, nav: Nav, snackbar: Sna
             LedgerTag(LedgerKind.MINE, "Private · only you see this")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf(EntryType.EXPENSE to "Spending", EntryType.INCOME to "Income").forEachIndexed { i, (t, l) ->
-                    SegmentedButton(selected = type == t, onClick = { type = t }, shape = SegmentedButtonDefaults.itemShape(i, 2), label = { Text(l) })
+                    SegmentedButton(selected = type == t, onClick = { type = t }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}, label = { FitText(l) })
                 }
             }
             Caption("Amount", modifier = Modifier.fillMaxWidth())
@@ -703,8 +706,8 @@ fun AddPersonalScreen(vm: AppViewModel, editId: String?, nav: Nav, snackbar: Sna
         val state = rememberDatePickerState(initialSelectedDateMillis = date)
         DatePickerDialog(
             onDismissRequest = { showDate = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { FitText("OK") } },
+            dismissButton = { TextButton(onClick = { showDate = false }) { FitText("Cancel") } },
         ) { DatePicker(state) }
     }
     newCategory?.let { c -> CategoryDialog(c, onSave = { vm.savePersonalCategory(it) { category = it.name; newCategory = null } }, onDelete = null, onDismiss = { newCategory = null }) }

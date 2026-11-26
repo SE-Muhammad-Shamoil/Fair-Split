@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
 import com.shamoil.fairsplit.ui.components.softChipColors
 import com.shamoil.fairsplit.ui.components.SoftField
@@ -159,8 +161,9 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                         activeContainerColor = k.colors().first, activeContentColor = k.colors().second,
                         activeBorderColor = k.colors().first, inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     ),
-                    icon = { Icon(k.icon, null, Modifier.size(18.dp)) },
-                    label = { Text(k.title, maxLines = 1) },
+                    // No icon or tick: three labels share the width, so each keeps its whole word.
+                    icon = {},
+                    label = { FitText(k.title) },
                 )
             }
         }
@@ -190,7 +193,7 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                                     IconBadge(groupIcon(g.icon), size = 48.dp, container = bg, tint = fg)
                                     Spacer(Modifier.width(Space.md))
                                     Column(Modifier.weight(1f)) {
-                                        Text(g.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Caption(plural(g.members(f).size, "member") + if (g.buyoutEnabled) " · buy-out on" else "")
                                     }
                                     BalanceColumn(bal)
@@ -299,8 +302,8 @@ fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifie
     AppCard(modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Caption(monShort.format(java.util.Date(e.date)))
-                Text(dayNum.format(java.util.Date(e.date)), style = MaterialTheme.typography.titleMedium)
+                FitText(monShort.format(java.util.Date(e.date)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FitText(dayNum.format(java.util.Date(e.date)), style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.width(Space.sm))
             IconBadge(
@@ -309,7 +312,7 @@ fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifie
             )
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
-                Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val payer = e.payers.keys.singleOrNull()
                 Caption(
                     if (ref is LedgerRef.Personal) e.category
@@ -411,7 +414,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
         },
         floatingActionButton = {
             if (ref is LedgerRef.Personal) {
-                ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add expense") })
+                ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { FitText("Add expense") })
             } else {
                 val actions = buildList {
                     add(FabAction("Add expense", Icons.AutoMirrored.Filled.ReceiptLong) { nav.addExpense(ref) })
@@ -479,24 +482,24 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                                     Text(if (owesMe) "${vm.name(other)} owes you" else "You owe ${vm.name(other)}", style = MaterialTheme.typography.bodyMedium)
                                     MoneyText(t.amount, style = MaterialTheme.typography.titleSmall, plainColor = if (owesMe) status.positive else status.warning)
                                     Row {
-                                        TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Record payment") }
+                                        TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }, contentPadding = PaddingValues(horizontal = 0.dp)) { FitText("Record payment") }
                                         if (owesMe) {
                                             Spacer(Modifier.width(Space.md))
-                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Remind") }
+                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }, contentPadding = PaddingValues(horizontal = 0.dp)) { FitText("Remind") }
                                         }
                                     }
                                 }
                             }
                         }
                         if (others.isNotEmpty()) {
-                            TextButton(onClick = { showOthers = !showOthers }) { Text(if (showOthers) "Hide others' balances" else "Show others' balances (${others.size})") }
+                            TextButton(onClick = { showOthers = !showOthers }) { FitText(if (showOthers) "Hide others' balances" else "Show others' balances (${others.size})") }
                             AnimatedVisibility(showOthers) {
                                 Column {
                                     others.forEach { t ->
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Caption("${vm.name(t.from)} owes ${vm.name(t.to)}", Modifier.weight(1f))
                                             MoneyText(t.amount, style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { Text("Record") }
+                                            TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { FitText("Record") }
                                         }
                                     }
                                 }
@@ -541,7 +544,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             }
             byMonth.forEach { (monthName, list) ->
                 item(key = "m$monthName") {
-                    Row2({ SectionLabel(monthName) }, { Caption(Money.format(list.sumOf { it.amount })) })
+                    Row2({ SectionLabel(monthName) }, { MoneyText(list.sumOf { it.amount }, style = MaterialTheme.typography.bodySmall, plainColor = MaterialTheme.colorScheme.onSurfaceVariant) })
                 }
                 itemsIndexed(list, key = { _, e -> "e" + e.id }) { i, e ->
                     ExpenseRow(vm, e, ref, me, Modifier.appear(i + 1).animateItem()) { nav.expense(ref, e.id) }
@@ -550,7 +553,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             if (data.since > 0L && data.hasOlder) item(key = "older") {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Caption("Showing since ${monthHeader.format(java.util.Date(data.since))}")
-                    TextButton(onClick = { vm.loadOlder(ref) }) { Text("Load older") }
+                    TextButton(onClick = { vm.loadOlder(ref) }) { FitText("Load older") }
                 }
             }
 
@@ -563,10 +566,10 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                         })
                         if (fund.isEmpty()) Caption("No advances yet.")
                         fund.sortedByDescending { it.createdAt }.forEach { a ->
-                            Row2({ Text("${vm.name(a.buyerId)}'s advance", style = MaterialTheme.typography.bodyMedium) }, { Caption("${a.remaining} of ${a.slots} turns left") })
+                            Row2({ Text("${vm.name(a.buyerId)}'s advance", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { FitText("${a.remaining} of ${a.slots} turns left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) })
                             Caption("${Money.format(a.amount)} · ${Money.format(a.perSlot)} per turn · carried forward")
                         }
-                        TextButton(onClick = { nav.buyout(group.id) }) { Text("Pay an advance") }
+                        TextButton(onClick = { nav.buyout(group.id) }) { FitText("Pay an advance") }
                     }
                 }
             }
@@ -576,12 +579,12 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 items(data.settlements, key = { "c" + it.id }) { p ->
                     Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${vm.name(p.from)} paid ${vm.name(p.to)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("${vm.name(p.from)} paid ${vm.name(p.to)}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val by = if (p.createdBy.isNotEmpty() && p.createdBy != p.from) " · recorded by ${vm.name(p.createdBy)}" else ""
                             Caption("${p.method} · ${fmtDay(p.createdAt)}$by" + if (p.note.isNotBlank()) " · ${p.note}" else "")
                         }
                         MoneyText(p.amount)
-                        TextButton(onClick = { removingPayment = p }) { Text("Remove") }
+                        TextButton(onClick = { removingPayment = p }) { FitText("Remove") }
                     }
                 }
             }
@@ -592,8 +595,8 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             onDismissRequest = { removingPayment = null },
             title = { Text("Remove this payment?") },
             text = { Text("${vm.name(p.from)} paid ${vm.name(p.to)} ${Money.format(p.amount)}. Balances go back to how they were before it, and the people in it are told.") },
-            confirmButton = { TextButton(onClick = { vm.deleteSettlement(ref, p); removingPayment = null }) { Text("Remove", color = LocalStatus.current.negative) } },
-            dismissButton = { TextButton(onClick = { removingPayment = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { vm.deleteSettlement(ref, p); removingPayment = null }) { FitText("Remove", color = LocalStatus.current.negative) } },
+            dismissButton = { TextButton(onClick = { removingPayment = null }) { FitText("Cancel") } },
         )
     }
     if (addingPerson && ref is LedgerRef.Group) {
@@ -631,7 +634,7 @@ fun PlusMenu(actions: List<FabAction>) {
                     ExtendedFloatingActionButton(
                         onClick = { open = false; a.onClick() },
                         icon = { Icon(a.icon, null) },
-                        text = { Text(a.label) },
+                        text = { FitText(a.label) },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -659,8 +662,8 @@ fun PersonNameDialog(title: String, body: String, initial: String = "", confirm:
                 error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank() && error == null) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank() && error == null) { FitText(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     )
 }
 
@@ -680,8 +683,8 @@ private fun ContactDialog(vm: AppViewModel, c: com.shamoil.fairsplit.data.Contac
                         "Their whole ledger is deleted. This can't be undone."
                 )
             },
-            confirmButton = { TextButton(onClick = { vm.deleteContact(c, onDeleted) }) { Text("Delete", color = LocalStatus.current.negative) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { vm.deleteContact(c, onDeleted) }) { FitText("Delete", color = LocalStatus.current.negative) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { FitText("Cancel") } },
         )
         return
     }
@@ -694,12 +697,12 @@ private fun ContactDialog(vm: AppViewModel, c: com.shamoil.fairsplit.data.Contac
                 SoftField(name, { name = it.take(Limits.NAME + 5) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { confirmDelete = true }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Delete ${c.name}", color = LocalStatus.current.negative)
+                    FitText("Delete ${c.name}", color = LocalStatus.current.negative)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.saveContact(c.copy(name = name)); onDismiss() }, enabled = error == null) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { vm.saveContact(c.copy(name = name)); onDismiss() }, enabled = error == null) { FitText("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Cancel") } },
     )
 }
 
@@ -736,7 +739,7 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
             // Anyone in the ledger can delete a normal expense; duty covers stay with whoever posted them.
             if (e.kind == ExpenseKind.EXPENSE || e.createdBy == uid) {
                 VSpace(Space.lg)
-                FilledTonalButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete expense") }
+                FilledTonalButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { FitText("Delete expense") }
             }
         }
     }
@@ -745,8 +748,8 @@ fun ExpenseDetailScreen(vm: AppViewModel, ref: LedgerRef, expenseId: String, nav
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${e.title}?") },
             text = { Text("Balances will be recalculated and the people in it are told. This can't be undone.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteExpense(ref, e) { nav.back() } }) { Text("Delete", color = LocalStatus.current.negative) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteExpense(ref, e) { nav.back() } }) { FitText("Delete", color = LocalStatus.current.negative) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { FitText("Cancel") } },
         )
     }
 }

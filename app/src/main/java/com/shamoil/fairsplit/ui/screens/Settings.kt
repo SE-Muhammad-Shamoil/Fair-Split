@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.shamoil.fairsplit.ui.components.FitText
 import android.app.Activity
 import com.shamoil.fairsplit.ui.components.softChipColors
 import com.shamoil.fairsplit.ui.components.categoryIcon
@@ -115,32 +117,32 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                     Avatar(vm.member(me), 64.dp)
                     Spacer(Modifier.width(Space.lg))
                     Column(Modifier.weight(1f)) {
-                        Text(vm.member(me)?.name ?: "", style = MaterialTheme.typography.titleMedium)
+                        Text(vm.member(me)?.name ?: "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Caption(vm.member(me)?.email ?: "")
                     }
                 }
                 VSpace()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     FilledTonalButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { IconText(Icons.Filled.Photo, "Change photo") }
-                    TextButton(onClick = vm::useGooglePhoto) { Text("Use Google photo") }
-                    if (vm.member(me)?.photo?.isNotEmpty() == true) TextButton(onClick = vm::removePhoto) { Text("Remove") }
-                    TextButton(onClick = { editName = true }) { Text("Edit name") }
+                    TextButton(onClick = vm::useGooglePhoto) { FitText("Use Google photo") }
+                    if (vm.member(me)?.photo?.isNotEmpty() == true) TextButton(onClick = vm::removePhoto) { FitText("Remove") }
+                    TextButton(onClick = { editName = true }) { FitText("Edit name") }
                 }
             }
 
             SectionLabel("Home")
             AppCard {
-                Row2({ Text(f.name, style = MaterialTheme.typography.titleSmall) }, { if (isAdmin) Pill("You're admin", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) })
+                Row2({ Text(f.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { if (isAdmin) Pill("You're admin", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) })
                 VSpace()
                 Caption("Invite code")
                 Row2({ InviteCode(f.inviteCode) }, {
                     FilledTonalButton(onClick = { shareInvite(activity, f) }) { IconText(Icons.Filled.Share, "Share invite code") }
                 })
-                if (isAdmin) TextButton(onClick = vm::regenerateInvite) { Text("Make a new code") }
+                if (isAdmin) TextButton(onClick = vm::regenerateInvite) { FitText("Make a new code") }
             }
             members.forEach { m ->
                 MemberRow(m, subtitle = if (m.uid == f.adminId) "Admin" else "Member") {
-                    if (isAdmin && m.uid != me) TextButton(onClick = { removing = m.uid }) { Text("Remove") }
+                    if (isAdmin && m.uid != me) TextButton(onClick = { removing = m.uid }) { FitText("Remove") }
                 }
             }
 
@@ -158,7 +160,7 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                     categories.forEach { c ->
                         FilterChip(
                             selected = false, onClick = { if (c.id.isNotEmpty()) editingCategory = c },
-                            label = { Text(c.name) }, leadingIcon = { Icon(categoryIcon(c.icon), null, Modifier.size(18.dp)) },
+                            label = { Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { Icon(categoryIcon(c.icon), null, Modifier.size(18.dp)) },
                             shape = CircleShape, border = null, colors = softChipColors(),
                         )
                     }
@@ -200,36 +202,43 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                         TextButton(onClick = {
                             activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName))
-                        }) { Text("Open Android settings") }
+                        }) { FitText("Open Android settings") }
                     }
                 }
             }
 
             SectionLabel("Photo and voice sync")
             AppCard {
-                Row2({ Text(if (sync.running) "On" else "Off", style = MaterialTheme.typography.titleSmall) }, {
-                    Caption(if (sync.peers.isEmpty()) "Nobody nearby" else "Connected to ${sync.peers.joinToString { vm.name(it) }}")
-                })
+                // The status word stays whole; the list of names on the right takes what's left and ends in "…".
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (sync.running) "On" else "Off", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Spacer(Modifier.width(Space.md))
+                    Text(
+                        if (sync.peers.isEmpty()) "Nobody nearby" else "Connected to ${sync.peers.joinToString { vm.name(it) }}",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (sync.receiving > 0) Caption("Receiving ${sync.receiving} file${if (sync.receiving > 1) "s" else ""}…")
                 sync.error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
                 Caption("${available.size} files on this phone · ${vm.localMedia.totalBytes() / 1024} KB")
                 Caption("Files copy between phones over Bluetooth and Wi-Fi when you're near each other with the app open.")
-                if (!sync.running) TextButton(onClick = onRequestNearby) { Text("Turn on") }
+                if (!sync.running) TextButton(onClick = onRequestNearby) { FitText("Turn on") }
             }
 
             SectionLabel("App")
             AppCard {
-                Row2({ Text("FairSplit $version") }, {
-                    TextButton(onClick = { vm.checkForUpdate(manual = true) }) { Text("Check for updates") }
+                Row2({ FitText("FairSplit $version") }, {
+                    TextButton(onClick = { vm.checkForUpdate(manual = true) }) { FitText("Check for updates") }
                 })
                 Caption(if (vm.updater.isReleaseBuild) "The app checks for a new version each time it opens." else "This is a test build. Updates are only offered to release builds.")
-                TextButton(onClick = vm::replayTour) { Text("Show the walkthrough") }
-                TextButton(onClick = { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL))) }) { Text("Privacy policy") }
+                TextButton(onClick = vm::replayTour) { FitText("Show the walkthrough") }
+                TextButton(onClick = { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL))) }) { FitText("Privacy policy") }
             }
-            FilledTonalButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().padding(top = Space.md)) { Text("Sign out") }
-            TextButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth()) { Text("Leave ${f.name}") }
+            FilledTonalButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().padding(top = Space.md)) { FitText("Sign out") }
+            TextButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth()) { Text("Leave ${f.name}", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(bottom = Space.xl)) {
-                Text("Delete my account", color = MaterialTheme.colorScheme.error)
+                FitText("Delete my account", color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -251,9 +260,9 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                     val err = Validate.name(text)
                     if (err != null) { nameError = err; return@TextButton }
                     vm.rename(text.trim()); editName = false
-                }) { Text("Save") }
+                }) { FitText("Save") }
             },
-            dismissButton = { TextButton(onClick = { editName = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { editName = false }) { FitText("Cancel") } },
         )
     }
     if (confirmSignOut) {
@@ -261,8 +270,8 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
             text = { Text("Your data stays in your home. Photos and voice notes stay on this phone.") },
-            confirmButton = { TextButton(onClick = { confirmSignOut = false; vm.stopSync(); scope.launch { GoogleSignIn.signOut(activity) } }) { Text("Sign out") } },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; vm.stopSync(); scope.launch { GoogleSignIn.signOut(activity) } }) { FitText("Sign out") } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { FitText("Cancel") } },
         )
     }
     if (confirmLeave) {
@@ -270,8 +279,8 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
             onDismissRequest = { confirmLeave = false },
             title = { Text("Leave ${f.name}?") },
             text = { Text("You'll stop seeing this home's expenses and duties. Settle up first: your balances stay with the others. You can rejoin with an invite code.") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; vm.leaveHome() }) { Text("Leave", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; vm.leaveHome() }) { FitText("Leave", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { FitText("Cancel") } },
         )
     }
     if (confirmDelete) {
@@ -288,10 +297,10 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
             },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; vm.deleteAccount { scope.launch { GoogleSignIn.signOut(activity) } } }, enabled = typed.trim() == "DELETE") {
-                    Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                    FitText("Delete forever", color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { FitText("Cancel") } },
         )
     }
     removing?.let { u ->
@@ -299,8 +308,8 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
             onDismissRequest = { removing = null },
             title = { Text("Remove ${vm.name(u)}?") },
             text = { Text("They'll lose access to this home. Their past expenses and balances stay.") },
-            confirmButton = { TextButton(onClick = { vm.removeMember(u); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { vm.removeMember(u); removing = null }) { FitText("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { FitText("Cancel") } },
         )
     }
     editingCategory?.let { c -> CategoryDialog(c, onSave = { vm.saveHomeCategory(it) { editingCategory = null } }, onDelete = { vm.deleteHomeCategory(c); editingCategory = null }, onDismiss = { editingCategory = null }) }
@@ -335,12 +344,12 @@ fun CategoryDialog(c: Category, onSave: (Category) -> Unit, onDelete: (() -> Uni
                 val err = Validate.name(name, "category")
                 if (err != null) { error = err; return@TextButton }
                 onSave(c.copy(name = name.trim(), icon = icon))
-            }) { Text("Save") }
+            }) { FitText("Save") }
         },
         dismissButton = {
             Row {
-                if (onDelete != null && c.id.isNotEmpty()) TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (onDelete != null && c.id.isNotEmpty()) TextButton(onClick = onDelete) { FitText("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { FitText("Cancel") }
             }
         },
     )

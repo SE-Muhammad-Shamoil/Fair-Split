@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.FitText
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
@@ -132,7 +133,7 @@ fun WalkthroughScreen(flat: Flat, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.lg)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (!last) TextButton(onClick = onDone) { Text("Skip") }
+            if (!last) TextButton(onClick = onDone) { FitText("Skip") }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { i ->
             val p = pages[i]
@@ -184,6 +185,6 @@ fun WalkthroughScreen(flat: Flat, onDone: () -> Unit) {
         Button(
             onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (last) "Get started" else "Next") }
+        ) { FitText(if (last) "Get started" else "Next") }
     }
 }

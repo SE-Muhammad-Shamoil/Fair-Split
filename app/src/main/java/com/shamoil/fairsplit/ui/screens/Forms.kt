@@ -1,7 +1,12 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.MoneyText
+import androidx.compose.ui.text.style.TextOverflow
+import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -171,7 +176,7 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
                 Caption("People in this group who don't use the app. Everyone here can split expenses with them.")
                 existing.guests.entries.sortedBy { it.value.lowercase() }.forEach { (id, n) ->
                     val key = com.shamoil.fairsplit.data.Guest.keyOf(id)
-                    Row2({ Text(n) }, { TextButton(onClick = { vm.removeGuest(existing.id, key) }) { Text("Remove") } })
+                    Row2({ Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { TextButton(onClick = { vm.removeGuest(existing.id, key) }) { FitText("Remove") } })
                 }
                 TextButton(onClick = { addingGuest = true }) { IconText(Icons.Filled.Add, "Add a person") }
             }
@@ -236,8 +241,8 @@ fun BuyoutScreen(vm: AppViewModel, groupId: String, nav: Nav, snackbar: Snackbar
                     "Whoever does it gets paid from the fund and you get the duty credit. Unused slots carry forward."
             )
             AppCard {
-                Row2({ Text("Group") }, { Text(g.name) })
-                Row2({ Text("Fund held by") }, { Text(vm.name(g.fundHolderId)) })
+                LabelValue("Group", g.name)
+                LabelValue("Fund held by", vm.name(g.fundHolderId))
             }
             AmountField(amount, { amount = it }, label = "Amount you're paying")
             SoftField(
@@ -252,11 +257,21 @@ fun BuyoutScreen(vm: AppViewModel, groupId: String, nav: Nav, snackbar: Snackbar
                 SectionLabel("Your advances")
                 mine.sortedByDescending { it.createdAt }.forEach { adv ->
                     AppCard {
-                        Row2({ Text(Money.format(adv.amount)) }, { Text("${adv.remaining} of ${adv.slots} left") })
+                        Row2({ MoneyText(adv.amount) }, { FitText("${adv.remaining} of ${adv.slots} left") })
                         Caption("${Money.format(adv.perSlot)} per slot · paid ${fmtDay(adv.createdAt)}")
                     }
                 }
             }
         }
+    }
+}
+
+/** A label that stays whole on the left, and a value on the right that takes the rest and ends in "…". */
+@Composable
+private fun LabelValue(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, maxLines = 1)
+        Spacer(Modifier.width(Space.md))
+        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

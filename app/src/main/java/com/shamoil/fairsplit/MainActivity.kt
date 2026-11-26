@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit
 
+import com.shamoil.fairsplit.ui.components.FitText
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -231,7 +232,7 @@ private fun MainNav(vm: AppViewModel) {
                             if (target != null) ExtendedFloatingActionButton(
                                 onClick = { nav.addExpense(target) },
                                 icon = { Icon(Icons.Filled.Add, null) },
-                                text = { Text(if (kind == LedgerKind.MINE) "Add personal expense" else "Add expense") },
+                                text = { FitText(if (kind == LedgerKind.MINE) "Add personal expense" else "Add expense") },
                             )
                         }
                     },
@@ -253,7 +254,7 @@ private fun MainNav(vm: AppViewModel) {
                                         )
                                         Icon(icon, null, Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
                                     },
-                                    label = { Text(label) },
+                                    label = { FitText(label) },
                                 )
                             }
                         }

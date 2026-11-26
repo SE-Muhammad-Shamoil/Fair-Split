@@ -214,8 +214,13 @@ fun Caption(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
     textAlign: TextAlign? = null,
+    /** 1 for a short caption beside other things: it then ends in "…" instead of wrapping. */
+    maxLines: Int = Int.MAX_VALUE,
 ) {
-    Text(text, modifier = modifier, style = style, color = color, textAlign = textAlign)
+    Text(
+        text, modifier = modifier, style = style, color = color, textAlign = textAlign,
+        maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -242,6 +247,30 @@ fun Avatar(member: Member?, size: Dp = 32.dp) {
     }
 }
 
+/** The smallest a label is shrunk to before it's cut short with "…". */
+val MIN_FIT_TEXT = 10.sp
+
+/**
+ * A label that must stay whole on one line: buttons, tabs, tiles, amounts, names. If it doesn't
+ * fit, it shrinks (down to [MIN_FIT_TEXT]) and only then ends in "…". It never splits a word or a
+ * number across lines, which plain Text does when a single word is wider than its space.
+ */
+@Composable
+fun FitText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    textAlign: TextAlign? = null,
+) {
+    val max = if (style.fontSize.isSp) style.fontSize else LocalTextStyle.current.fontSize.takeIf { it.isSp } ?: 14.sp
+    Text(
+        text, modifier = modifier, style = style, color = color, textAlign = textAlign,
+        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        autoSize = if (max > MIN_FIT_TEXT) androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = MIN_FIT_TEXT, maxFontSize = max) else null,
+    )
+}
+
 /** Positive green, negative red, zero muted. */
 @Composable
 fun MoneyText(
@@ -261,7 +290,8 @@ fun MoneyText(
         paisa < 0 -> s.negative
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Text(Money.format(shown, signed), modifier = modifier, style = style, color = color)
+    // An amount is never split across lines: it shrinks to fit its space instead.
+    FitText(Money.format(shown, signed), modifier = modifier, style = style, color = color)
 }
 
 /** Small rounded tag, e.g. "Accepted", "Away". */
@@ -273,6 +303,7 @@ fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
             .background(bg)
             .padding(horizontal = Space.md, vertical = Space.xs),
         color = fg, style = MaterialTheme.typography.labelSmall,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -304,8 +335,11 @@ fun MemberRow(
         Avatar(member)
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
-            Text(member?.name ?: "Someone", style = MaterialTheme.typography.bodyLarge, color = textColor)
-            if (subtitle != null) Caption(subtitle, color = if (textColor == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else textColor)
+            Text(member?.name ?: "Someone", style = MaterialTheme.typography.bodyLarge, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(
+                subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = if (textColor == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else textColor,
+            )
         }
         trailing()
     }
@@ -324,7 +358,7 @@ fun MemberPicker(
             FilterChip(
                 selected = m.uid in selected,
                 onClick = { onToggle(m.uid) },
-                label = { Text(m.name) },
+                label = { Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Avatar(m, 22.dp) },
                 shape = CircleShape,
                 border = null,
@@ -340,7 +374,7 @@ fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelec
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         options.forEach { o ->
             FilterChip(
-                selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) },
+                selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = CircleShape, border = null, colors = softChipColors(),
             )
         }
@@ -441,14 +475,14 @@ fun PeopleLine(people: List<Member?>, names: String, color: Color = MaterialThem
     Row(verticalAlignment = Alignment.CenterVertically) {
         people.forEach { Avatar(it); Spacer(Modifier.width(Space.xs)) }
         Spacer(Modifier.width(Space.sm))
-        Text(names, color = color, style = MaterialTheme.typography.bodyLarge)
+        Text(names, Modifier.weight(1f, fill = false), color = color, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** The invite code, drawn the same way on every screen that shows it. */
 @Composable
 fun InviteCode(code: String, color: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(code, style = MaterialTheme.typography.headlineSmall, color = color)
+    FitText(code, style = MaterialTheme.typography.headlineSmall, color = color)
 }
 
 /** Icon, a Space.xs gap, then text: for buttons and inline labels. */
@@ -461,7 +495,7 @@ fun IconText(
 ) {
     Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(Space.xs))
-    Text(text, color = color, style = style)
+    FitText(text, color = color, style = style)
 }
 
 
@@ -581,7 +615,7 @@ private fun StickyActionBar(action: FormAction) {
                 .padding(horizontal = Space.lg, vertical = Space.sm),
         ) {
             ErrorText(action.error)
-            Button(onClick = action.onClick, enabled = action.enabled, modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+            Button(onClick = action.onClick, enabled = action.enabled, modifier = Modifier.fillMaxWidth()) { FitText(action.label) }
         }
     }
 }
@@ -592,7 +626,7 @@ fun FloatingTitle(icon: ImageVector, title: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(32.dp).bob(), tint = color)
         Spacer(Modifier.width(Space.md))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = color)
+        Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -699,6 +733,7 @@ private fun CalcKeyboard(value: String, onValueChange: (String) -> Unit, title: 
                 style = MaterialTheme.typography.headlineMedium,
                 color = if (value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.StartEllipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -725,7 +760,7 @@ private fun CalcKeyboard(value: String, onValueChange: (String) -> Unit, title: 
                     Modifier.weight(1f).height(52.dp).clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.primary).clickable(onClick = done),
                     contentAlignment = Alignment.Center,
-                ) { Text("Done", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary) }
+                ) { FitText("Done", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary) }
             }
             VSpace(Space.sm)
         }
@@ -740,7 +775,7 @@ private fun CalcKey(label: String, modifier: Modifier, operator: Boolean = false
             .clickable(onClickLabel = when (label) { "⌫" -> "Delete"; "C" -> "Clear"; "÷" -> "Divide"; "×" -> "Multiply"; "−" -> "Minus"; "+" -> "Plus"; else -> null }, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        FitText(
             label,
             style = MaterialTheme.typography.titleLarge,
             color = if (operator) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,

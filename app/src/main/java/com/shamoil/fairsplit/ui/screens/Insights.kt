@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.FitText
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,7 +117,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { offset-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-                Text(monthFmt.format(Date(start)), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(monthFmt.format(Date(start)), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { offset++ }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
             }
         }
@@ -126,7 +128,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppCard(Modifier.weight(1f).appear(0)) {
-                    Caption("Home spend")
+                    FitText("Home spend", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     MoneyText(flatSpend, style = MaterialTheme.typography.titleMedium, animate = true)
                     if (lastFlatSpend > 0) {
                         val pct = ((flatSpend - lastFlatSpend) * 100 / lastFlatSpend).toInt()
@@ -134,7 +136,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
                     }
                 }
                 AppCard(Modifier.weight(1f).appear(1)) {
-                    Caption("Your real cost")
+                    FitText("Your real cost", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     MoneyText(myShare + mySolo, style = MaterialTheme.typography.titleMedium, animate = true)
                     Caption("${Money.format(myShare)} shared + ${Money.format(mySolo)} personal")
                 }
@@ -152,7 +154,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
                                     .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                     .background(if (off == offset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
                             )
-                            Caption(shortMonth.format(Date(monthBounds(off).first)))
+                            FitText(shortMonth.format(Date(monthBounds(off).first)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -164,7 +166,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
         byCategory.forEach { (cat, amt) ->
             item(key = "cat$cat") {
                 Column {
-                    Row2({ Text(cat, style = MaterialTheme.typography.bodyMedium) }, { MoneyText(amt, style = MaterialTheme.typography.bodyMedium) })
+                    Row2({ Text(cat, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { MoneyText(amt, style = MaterialTheme.typography.bodyMedium) })
                     ShareBar(amt.toFloat() / catMax)
                 }
             }
@@ -176,7 +178,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
             item(key = "pay${m.uid}") {
                 Column {
                     MemberRow(m) {
-                        Caption("${Money.format(paid[m.uid] ?: 0)} / ${Money.format(owedShare[m.uid] ?: 0)}")
+                        FitText("${Money.format(paid[m.uid] ?: 0)} / ${Money.format(owedShare[m.uid] ?: 0)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     ShareBar((paid[m.uid] ?: 0).toFloat() / paidMax, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -188,7 +190,7 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
             AppCard {
                 Row(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.weight(1f))
-                    listOf("Done", "Covered", "Got cover", "Bought").forEach { Caption(it, Modifier.width(56.dp)) }
+                    listOf("Done", "Covered", "Got cover", "Bought").forEach { FitText(it, Modifier.width(56.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 members.forEach { m ->
                     MemberRow(m) {
