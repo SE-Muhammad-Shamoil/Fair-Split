@@ -1,4 +1,6 @@
 <resources>
     <!-- GitHub repository whose releases carry fairsplit.apk and version.json. -->
     <string name="update_repo" translatable="false">SE-Muhammad-Shamoil/fairsplit-releases</string>
+    <!-- The FairSplit push Worker (Cloudflare). Empty = notifications off. Set by tools/setup-push.sh. -->
+    <string name="push_url" translatable="false"></string>
 </resources>

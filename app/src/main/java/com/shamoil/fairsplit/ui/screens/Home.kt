@@ -36,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +73,14 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     vm.excuses.collectAsState().value
     vm.members.collectAsState().value
 
+    val promptSeen by vm.notifyPromptSeen.collectAsState()
+    val tourSeen by vm.tourSeen.collectAsState()
+    val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> vm.dismissNotifyPrompt(); if (granted) vm.setNotifications(true) }
+    val showNotifyPrompt = vm.pushAvailable && tourSeen && !promptSeen &&
+        android.os.Build.VERSION.SDK_INT >= 33 && !com.shamoil.fairsplit.push.Push.canPost(context)
+
     val me = uid ?: return
     val f = flat ?: return
     val ledgers = groupLedgers.values + pairLedgers.values
@@ -97,6 +106,17 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 val hello = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
                 Text("$hello, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
                 Caption("Here's your home today", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+
+        if (showNotifyPrompt) item(key = "notify") {
+            AppCard(Modifier.appear(1).animateItem(), container = MaterialTheme.colorScheme.secondaryContainer) {
+                Text("Know when it's your turn", style = MaterialTheme.typography.titleSmall)
+                Caption("Get a notification when someone adds an expense, sends you a payment to confirm, or it's your turn for a duty.")
+                Row {
+                    TextButton(onClick = { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Turn on") }
+                    TextButton(onClick = vm::dismissNotifyPrompt) { Text("Not now") }
+                }
             }
         }
 

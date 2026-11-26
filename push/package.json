@@ -1,0 +1,15 @@
+{
+  "name": "fairsplit-push",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "build": "cf build",
+    "deploy": "cf deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.5",
+    "cf": "^1.0.0-rc.6",
+    "vite": "^8.3.8"
+  }
+}

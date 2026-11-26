@@ -86,7 +86,10 @@ service cloud.firestore {
       allow read, delete: if signedIn() && me() == uid;
       allow create, update: if signedIn() && me() == uid
         && optStr(request.resource.data, 'name', 100)
-        && (!('plannedIncome' in request.resource.data) || nonNeg(request.resource.data.plannedIncome));
+        && (!('plannedIncome' in request.resource.data) || nonNeg(request.resource.data.plannedIncome))
+        // Push: up to 5 phone tokens (read only by the push Worker's service account) and an on/off switch.
+        && (!('fcm' in request.resource.data) || (request.resource.data.fcm is list && request.resource.data.fcm.size() <= 5))
+        && (!('notify' in request.resource.data) || request.resource.data.notify is bool);
 
       // Personal ledger: owner only, same validation as shared expenses.
       match /personal/{id} {

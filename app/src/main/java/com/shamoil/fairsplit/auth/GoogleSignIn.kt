@@ -44,6 +44,13 @@ object GoogleSignIn {
     }
 
     suspend fun signOut(activity: Activity) {
+        // Stop this phone getting the account's notifications before the sign-in goes away.
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        val token = com.shamoil.fairsplit.push.Push.token()
+        if (uid != null && token != null) {
+            try { (activity.application as com.shamoil.fairsplit.FairSplitApp).repo.removeFcmToken(uid, token) } catch (_: Exception) {}
+        }
+        com.shamoil.fairsplit.push.Push.forgetToken()
         FirebaseAuth.getInstance().signOut()
         try {
             CredentialManager.create(activity).clearCredentialState(androidx.credentials.ClearCredentialStateRequest())

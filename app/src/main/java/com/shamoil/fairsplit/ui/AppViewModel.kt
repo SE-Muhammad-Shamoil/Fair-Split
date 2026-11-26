@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.shamoil.fairsplit.FairSplitApp
 import com.shamoil.fairsplit.data.Activity
 import com.shamoil.fairsplit.data.Totals
+import com.shamoil.fairsplit.push.Push
 import com.shamoil.fairsplit.data.Advance
 import com.shamoil.fairsplit.data.Away
 import com.shamoil.fairsplit.data.Excuse
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -230,7 +232,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             flatState.collect { (_, denied) ->
                 val u = uid.value
-                if (denied && u != null) try { repo.clearMyFlat(u) } catch (_: Exception) {}
+                val f = flatId.value
+                if (!denied || u == null || f == null) return@collect
+                // Re-check a few seconds later straight from the server before forgetting the home.
+                kotlinx.coroutines.delay(4_000)
+                if (flatId.value == f && repo.confirmDenied(f)) try { repo.clearMyFlat(u) } catch (_: Exception) {}
             }
         }
     }
@@ -298,6 +304,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private var googlePhotoTried = false
+
+    // ---------- notifications ----------
+
+    /** Whether this account wants notifications (on by default; a switch in Settings). */
+    val notifyOn: StateFlow<Boolean> = perUser(true) { repo.notifyOn(it) }
+    val pushAvailable: Boolean get() = Push.enabled(getApplication())
+    private var pushRegisteredFor: String? = null
+
+    init {
+        // Once signed in to a home, store this phone's push token so others' updates can reach it.
+        viewModelScope.launch {
+            session.collect { s ->
+                if (s is Session.Ready && pushAvailable && pushRegisteredFor != s.uid) {
+                    pushRegisteredFor = s.uid
+                    Push.token()?.let { t -> try { repo.saveFcmToken(s.uid, t) } catch (_: Exception) { pushRegisteredFor = null } }
+                }
+            }
+        }
+    }
+
+    /** The one-time "turn on notifications" card on Home. */
+    private val _notifyPromptSeen = MutableStateFlow(prefs.getBoolean("notify_prompt_seen", false))
+    val notifyPromptSeen: StateFlow<Boolean> = _notifyPromptSeen
+    fun dismissNotifyPrompt() { prefs.edit().putBoolean("notify_prompt_seen", true).apply(); _notifyPromptSeen.value = true }
+
+    fun setNotifications(on: Boolean) {
+        val u = uid.value ?: return
+        launchAction(if (on) "Notifications on" else "Notifications off") {
+            repo.setNotify(u, on)
+            if (on) Push.token()?.let { repo.saveFcmToken(u, it) }
+        }
+    }
+
+    /** Fire-and-forget: asks the push Worker to tell the others. Never affects the save itself. */
+    private fun pushAbout(event: Push.Event, path: String, to: List<String> = emptyList()) {
+        if (!pushAvailable) return
+        viewModelScope.launch { Push.notify(getApplication(), event, path, to) }
+    }
 
     private suspend fun copyGooglePhoto(s: Session.Ready) {
         val url = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() ?: return
@@ -599,8 +643,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = ready() ?: return
         launchAction("Saved") {
             val ids = publishDrafts(s, drafts, audience)
+            val isNew = ledger(ref).value.expenses.none { it.id == e.id }
             repo.saveExpense(ref, e.copy(attachments = e.attachments + ids))
-            if (ref !is LedgerRef.Personal) repo.log(s.flat.id, s.uid, "added ${e.title}")
+            if (ref !is LedgerRef.Personal) {
+                repo.log(s.flat.id, s.uid, "added ${e.title}")
+                if (isNew) pushAbout(Push.Event.EXPENSE, "${ref.expensesPath}/${e.id}")
+            }
             onDone()
         }
     }
@@ -619,13 +667,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         launchAction("Payment recorded") {
             val ids = publishDrafts(s, drafts, audience)
             val status = if (s.uid == to) SettlementStatus.CONFIRMED else SettlementStatus.PENDING
-            repo.addSettlement(ref, Settlement("", from, to, amount, method, status, note, ids, System.currentTimeMillis()))
+            val id = repo.addSettlement(ref, Settlement("", from, to, amount, method, status, note, ids, System.currentTimeMillis()))
+            if (ref !is LedgerRef.Personal) pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
             repo.log(s.flat.id, s.uid, "recorded a payment from ${member(from)?.name ?: "someone"} to ${member(to)?.name ?: "someone"}")
             onDone()
         }
     }
 
-    fun confirmSettlement(ref: LedgerRef, id: String) = launchAction("Confirmed") { repo.confirmSettlement(ref, id) }
+    fun confirmSettlement(ref: LedgerRef, id: String) = launchAction("Confirmed") {
+        repo.confirmSettlement(ref, id)
+        pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
+    }
     fun deleteSettlement(ref: LedgerRef, id: String) = launchAction("Removed") { repo.deleteSettlement(ref, id) }
 
     fun saveGroup(g: ExpenseGroup, onDone: (String) -> Unit) {
@@ -649,11 +701,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = Duty.complete(expected, doers, s.flat.soloCredit)
         launchAction("${board.type.name} marked done") {
             val ids = publishDrafts(s, drafts, s.flat.memberIds)
-            repo.logDuty(
+            val logId = repo.logDuty(
                 s.flat.id, board.type, s.uid, board.nextUp, doers, c.credits, c.payments,
                 advances.value, groups.value, note, ids,
             )
             onDone()
+            // Tell whoever is up next. The board updates from the local cache right away.
+            viewModelScope.launch {
+                val next = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    dutyBoards.first { b -> b.any { it.type.id == board.type.id && it.lastAt > board.lastAt } }
+                }?.firstOrNull { it.type.id == board.type.id }?.nextUp ?: return@launch
+                pushAbout(Push.Event.DUTY, "flats/${s.flat.id}/dutyLogs/$logId", next.take(4))
+            }
         }
     }
 
@@ -683,7 +742,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (days < s.flat.minExcuseDays) { say("An excuse needs at least ${s.flat.minExcuseDays} days. For shorter trips, mark yourself away."); return }
         launchAction("Excuse requested") {
             val ids = publishDrafts(s, drafts, s.flat.memberIds)
-            repo.requestExcuse(s.flat.id, s.uid, from, to, reason, ids)
+            val id = repo.requestExcuse(s.flat.id, s.uid, from, to, reason, ids)
+            pushAbout(Push.Event.EXCUSE, "flats/${s.flat.id}/excuses/$id")
             onDone()
         }
     }

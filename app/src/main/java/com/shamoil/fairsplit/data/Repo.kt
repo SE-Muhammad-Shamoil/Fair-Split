@@ -71,7 +71,9 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
                 val denied = (err as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
                     com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
                 trySend(null to denied)
-                if (!denied) close(err)
+                // Listeners stop after any error; closing lets retryWithBackoff re-attach, so a brief
+                // refusal (the server catching up right after joining) heals by itself.
+                close(err)
                 return@addSnapshotListener
             }
             trySend((if (snap != null && snap.exists()) safeMap(snap) { it.toFlat() } else null) to false)
@@ -126,29 +128,60 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     }
 
     /** Join with an invite code. Returns an error message, or null on success. */
+    /**
+     * Joins a home with its invite code. The membership is written and confirmed by the server
+     * BEFORE the user's own "flatId" is set, so the app never opens a home it can't read yet.
+     * Rejoining a home you're already a member of (e.g. after a failed attempt) just reopens it.
+     */
     suspend fun joinFlat(uid: String, name: String, email: String, code: String): String? {
         val c = code.trim().uppercase()
         // The code becomes part of a database path, so only the exact 6-character format is accepted.
         if (!com.shamoil.fairsplit.domain.Validate.inviteCode(c)) return "That code doesn't look right. It's 6 letters and numbers."
-        val invite = db.document("invites/$c").get().await()
-        val flatId = invite.getString("flatId") ?: return "That code doesn't match any flat"
-        val count = try {
-            db.document("flats/$flatId").get().await().toFlat().memberIds.size
-        } catch (e: Exception) { 0 }
+        val invite = try { db.document("invites/$c").get(Source.SERVER).await() } catch (e: Exception) {
+            return "Couldn't check the code. Check your internet and try again."
+        }
+        val flatId = invite.getString("flatId") ?: return "That code doesn't match any home"
+
+        // Already a member (only members can read the home): just point the account at it.
+        val existing = try { db.document("flats/$flatId").get(Source.SERVER).await() } catch (e: Exception) { null }
+        if (existing != null && existing.exists() && uid in existing.toFlat().memberIds) {
+            if (!db.document("flats/$flatId/members/$uid").get(Source.SERVER).await().exists()) {
+                db.document("flats/$flatId/members/$uid").set(memberDoc(name, email, existing.toFlat().memberIds.size, c)).await()
+            }
+            db.document("users/$uid").set(mapOf("flatId" to flatId), SetOptions.merge()).await()
+            return null
+        }
+
         val batch = db.batch()
         batch.update(
             db.document("flats/$flatId"),
             mapOf("memberIds" to FieldValue.arrayUnion(uid), "joinCode" to c)
         )
-        batch.set(
-            db.document("flats/$flatId/members/$uid"),
-            mapOf("name" to name, "email" to email, "colorIndex" to (count % 6), "role" to "MEMBER", "joinedAt" to now(), "joinCode" to c)
-        )
-        batch.set(db.document("users/$uid"), mapOf("flatId" to flatId), SetOptions.merge())
-        batch.commit().done()
-        log(flatId, uid, "joined the flat")
+        batch.set(db.document("flats/$flatId/members/$uid"), memberDoc(name, email, 0, c))
+        try {
+            withTimeoutOrNull(20_000) { batch.commit().await() } ?: return "Joining needs internet. Try again when you're online."
+        } catch (e: Exception) {
+            return "Couldn't join. The code may have changed: ask for the latest one."
+        }
+        db.document("users/$uid").set(mapOf("flatId" to flatId), SetOptions.merge()).await()
+        log(flatId, uid, "joined the home")
         return null
     }
+
+    private fun memberDoc(name: String, email: String, count: Int, code: String) = mapOf(
+        "name" to name, "email" to email, "colorIndex" to (count % 6), "role" to "MEMBER", "joinedAt" to now(), "joinCode" to code,
+    )
+
+    /**
+     * True only if the server really refuses to show this home to us. A single refused listener
+     * isn't enough: right after joining or creating, the server can briefly lag behind.
+     */
+    suspend fun confirmDenied(flatId: String): Boolean = try {
+        db.document("flats/$flatId").get(Source.SERVER).await()
+        false
+    } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+    } catch (e: Exception) { false }
 
     suspend fun updateFlatSettings(flatId: String, values: Map<String, Any>) {
         db.document("flats/$flatId").update(values).done()
@@ -297,12 +330,14 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         batch.commit().done()
     }
 
-    suspend fun addSettlement(ref: LedgerRef, s: Settlement) {
+    /** Saves a payment and returns its id. */
+    suspend fun addSettlement(ref: LedgerRef, s: Settlement): String {
         val id = s.id.ifEmpty { col(ref.settlementsPath).document().id }
         val batch = db.batch()
         batch.set(col(ref.settlementsPath).document(id), s.toMap())
         batch.bumpTotals(ref, Balances.impact(s))
         batch.commit().done()
+        return id
     }
 
     suspend fun confirmSettlement(ref: LedgerRef, id: String) {
@@ -359,10 +394,11 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         groups: List<ExpenseGroup>,
         note: String,
         attachments: List<String>,
-    ) {
+    ): String {
         val batch = db.batch()
+        val logRef = col("flats/$flatId/dutyLogs").document()
         batch.set(
-            col("flats/$flatId/dutyLogs").document(), mapOf(
+            logRef, mapOf(
                 "typeId" to type.id, "expected" to expected, "doers" to doers, "credits" to credits,
                 "at" to now(), "by" to uid, "note" to note, "attachments" to attachments,
             )
@@ -384,6 +420,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         }
         batch.commit().done()
         log(flatId, uid, "marked ${type.name} done")
+        return logRef.id
     }
 
     suspend fun deleteDutyLog(flatId: String, id: String) {
@@ -399,8 +436,10 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         db.document("flats/$flatId/away/$id").delete().done()
     }
 
-    suspend fun requestExcuse(flatId: String, uid: String, from: Long, to: Long, reason: String, attachments: List<String>) {
-        col("flats/$flatId/excuses").document().set(
+    /** Files an excuse request and returns its id. */
+    suspend fun requestExcuse(flatId: String, uid: String, from: Long, to: Long, reason: String, attachments: List<String>): String {
+        val doc = col("flats/$flatId/excuses").document()
+        doc.set(
             mapOf(
                 "uid" to uid, "from" to from, "to" to to, "reason" to reason, "status" to ExcuseStatus.PENDING,
                 "approvals" to emptyList<String>(), "rejections" to emptyList<String>(),
@@ -408,6 +447,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
             )
         ).done()
         log(flatId, uid, "asked to be excused")
+        return doc.id
     }
 
     /** Records a vote and settles the excuse once enough people agree or disagree. */
@@ -536,6 +576,34 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     }
 
     /** Deletes everything stored under users/{uid}: personal ledger, budgets, goals, accounts. */
+    // ---------- push tokens ----------
+
+    /** Keeps this phone's push token on the user's private document (at most 5 phones). */
+    suspend fun saveFcmToken(uid: String, token: String) {
+        val doc = db.document("users/$uid")
+        db.runTransaction { t ->
+            val snap = t.get(doc)
+            @Suppress("UNCHECKED_CAST")
+            val list = ((snap.get("fcm") as? List<*>)?.filterIsInstance<String>() ?: emptyList())
+            val next = (list - token + token).takeLast(5)
+            if (next != list) t.set(doc, mapOf("fcm" to next), SetOptions.merge())
+            null
+        }.done()
+    }
+
+    suspend fun removeFcmToken(uid: String, token: String) {
+        db.document("users/$uid").update("fcm", FieldValue.arrayRemove(token)).done()
+    }
+
+    /** Turns notifications on or off for this account (all phones). */
+    suspend fun setNotify(uid: String, on: Boolean) {
+        db.document("users/$uid").set(mapOf("notify" to on), SetOptions.merge()).done()
+    }
+
+    fun notifyOn(uid: String): Flow<Boolean> = docFlow("users/$uid") { it.getBoolean("notify") ?: true }.let { f ->
+        kotlinx.coroutines.flow.flow { f.collect { emit(it ?: true) } }
+    }
+
     suspend fun deletePersonalData(uid: String) {
         for (sub in listOf("personal", "budgets", "goals", "accounts", "categories", "meta")) {
             val docs = try { col("users/$uid/$sub").get().await().documents } catch (e: Exception) { emptyList() }

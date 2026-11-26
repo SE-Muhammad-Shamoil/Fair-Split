@@ -34,6 +34,7 @@ class FairSplitApp : Application() {
             .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
             .build()
         repo = Repo(fs)
+        com.shamoil.fairsplit.push.Push.createChannel(this)
         localMedia = LocalMedia(this)
         nearby = NearbySync(this, localMedia) { mediaId ->
             val flat = currentFlatId; val uid = currentUid

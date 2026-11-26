@@ -92,6 +92,12 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
     var confirmDelete by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
+    val notifyOn by vm.notifyOn.collectAsState()
+    var canPost by remember { mutableStateOf(com.shamoil.fairsplit.push.Push.canPost(activity)) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        canPost = granted
+        if (granted) vm.setNotifications(true)
+    }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.setPhoto(activity, uri) }
 
     val version = remember {
@@ -171,6 +177,32 @@ fun SettingsScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState, onRe
                 Caption("A turn done alone counts as")
                 ChoiceChips(listOf(1, 2), f.soloCredit, { if (it == 1) "1 turn" else "2 turns" }, { if (isAdmin) vm.updateSettings(mapOf("soloCredit" to it)) })
                 if (!isAdmin) Caption("Only the admin can change these.")
+            }
+
+            if (vm.pushAvailable) {
+                SectionLabel("Notifications")
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Home activity", style = MaterialTheme.typography.titleSmall)
+                            Caption("New shared expenses, payments to confirm, excuse requests and your duty turns")
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = notifyOn && canPost,
+                            onCheckedChange = { on ->
+                                if (on && !canPost && android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                else vm.setNotifications(on)
+                            },
+                        )
+                    }
+                    if (notifyOn && !canPost) {
+                        Caption("Android is blocking FairSplit's notifications.")
+                        TextButton(onClick = {
+                            activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName))
+                        }) { Text("Open Android settings") }
+                    }
+                }
             }
 
             SectionLabel("Photo and voice sync")

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Cloudflare CLI (cf) for this project only.
+# Its login and settings live in ./.cf-cli inside this folder, so it never reads or changes
+# any other Cloudflare login on this laptop (~/.config, the system keyring or other projects).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOME_DIR="$ROOT/.cf-cli"
+export XDG_CONFIG_HOME="$HOME_DIR/config"
+export XDG_CACHE_HOME="$HOME_DIR/cache"
+export XDG_DATA_HOME="$HOME_DIR/data"
+export CLOUDFLARE_AUTH_USE_KEYRING=false
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AUTH_PROFILE
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+chmod 700 "$HOME_DIR"
+cd "$ROOT/push"
+if [ ! -x node_modules/.bin/cf ]; then
+  echo "Installing cf into push/node_modules (first run only)..." >&2
+  npm install --silent --no-fund --no-audit >&2
+fi
+exec node_modules/.bin/cf "$@"

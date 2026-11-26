@@ -1,5 +1,11 @@
 # Project-local Firebase CLI and its login
 .firebase-cli/
+# Project-local Cloudflare CLI login, Worker build output and local secrets
+.cf-cli/
+push/node_modules/
+push/.cloudflare/
+push/.dev.vars*
+push/.env*
 # Secrets: service-account keys, keystores, signing passwords
 secrets/
 *.jks
