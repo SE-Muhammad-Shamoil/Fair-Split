@@ -233,6 +233,8 @@ private fun MainNav(vm: AppViewModel) {
                                 onClick = { nav.addExpense(target) },
                                 icon = { Icon(Icons.Filled.Add, null) },
                                 text = { FitText(if (kind == LedgerKind.MINE) "Add personal expense" else "Add expense") },
+                                containerColor = com.shamoil.fairsplit.ui.theme.LocalStatus.current.fab,
+                                contentColor = com.shamoil.fairsplit.ui.theme.LocalStatus.current.onFab,
                             )
                         }
                     },

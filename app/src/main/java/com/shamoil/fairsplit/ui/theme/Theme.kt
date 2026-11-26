@@ -86,13 +86,14 @@ private val memberLight = listOf(
     Color(0xFFD3EBFA) to Color(0xFF0D4A70), // sky
     Color(0xFFFADCE8) to Color(0xFF7A2848), // rose
 )
+// Dusk: deeper, more saturated jewel tones that glow on the night-indigo background.
 private val memberDark = listOf(
-    Color(0xFF3B3570) to Color(0xFFE4DEFF),
-    Color(0xFF1C4A3B) to Color(0xFFCFF2E4),
-    Color(0xFF5C3020) to Color(0xFFFFE0D1),
-    Color(0xFF574215) to Color(0xFFFFEDC2),
-    Color(0xFF1A425C) to Color(0xFFD3EBFA),
-    Color(0xFF5A2840) to Color(0xFFFADCE8),
+    Color(0xFF3A2C80) to Color(0xFFE6DEFF), // amethyst
+    Color(0xFF0F4A3C) to Color(0xFFBDF5E0), // jade
+    Color(0xFF6A2F1C) to Color(0xFFFFD9C7), // ember
+    Color(0xFF5E450F) to Color(0xFFFFE9B0), // saffron
+    Color(0xFF0F3F63) to Color(0xFFCDE9FF), // lagoon
+    Color(0xFF6A2142) to Color(0xFFFFD3E4), // rose
 )
 
 /** Status colours and soft tile tints that the Material scheme has no slot for. */
@@ -112,6 +113,20 @@ data class StatusColors(
     /** 1-on-1 ledgers: a lilac no member avatar uses. */
     val pairBg: Color,
     val pairFg: Color,
+    /** The floating + button and other "do something" highlights. */
+    val fab: Color,
+    val onFab: Color,
+    /** A warm highlight for small touches (the name in the greeting). */
+    val spark: Color,
+    /**
+     * Dusk only: tiles get a glowing edge in their ledger colour, and category icons get their own
+     * colours. Light mode keeps its calmer look.
+     */
+    val vivid: Boolean,
+    /** Edge colour per ledger kind, used when [vivid]. */
+    val groupEdge: Color,
+    val pairEdge: Color,
+    val mineEdge: Color,
 )
 
 private val LightStatus = StatusColors(
@@ -121,14 +136,19 @@ private val LightStatus = StatusColors(
     members = memberLight,
     heroStart = Color(0xFF2A7C9B), heroEnd = Color(0xFF3FA58A), onHero = Color.White,
     pairBg = Color(0xFFF1E4FF), pairFg = Color(0xFF55288A),
+    fab = Color(0xFFD5EEF7), onFab = Color(0xFF0B3A4B), spark = Color(0xFF22252A),
+    vivid = false, groupEdge = Color.Transparent, pairEdge = Color.Transparent, mineEdge = Color.Transparent,
 )
+/** Dusk: a night-indigo sky with a violet-to-sunset hero, coral for actions, and a colour per ledger. */
 private val DarkStatus = StatusColors(
-    positive = Color(0xFF8EDBB0), positiveBg = Color(0xFF1E4434),
-    negative = Color(0xFFFFA9A3), negativeBg = Color(0xFF552725),
-    warning = Color(0xFFFFD48A), warningBg = Color(0xFF4D3A16),
+    positive = Color(0xFF6EE7A8), positiveBg = Color(0xFF123A2A),
+    negative = Color(0xFFFF9A8B), negativeBg = Color(0xFF4F1F24),
+    warning = Color(0xFFFFCF70), warningBg = Color(0xFF43320F),
     members = memberDark,
-    heroStart = Color(0xFF1F5A70), heroEnd = Color(0xFF26705E), onHero = Color(0xFFF2FAFD),
-    pairBg = Color(0xFF41285E), pairFg = Color(0xFFF0E1FF),
+    heroStart = Color(0xFF5B3FC4), heroEnd = Color(0xFFB4506E), onHero = Color(0xFFFFFFFF),
+    pairBg = Color(0xFF2C2156), pairFg = Color(0xFFDCD0FF),
+    fab = Color(0xFFFF8A65), onFab = Color(0xFF2B1206), spark = Color(0xFFFFB27A),
+    vivid = true, groupEdge = Color(0xFF2BC4B0), pairEdge = Color(0xFFA98BFF), mineEdge = Color(0xFFF5B544),
 )
 
 val LocalStatus = staticCompositionLocalOf { LightStatus }
@@ -164,33 +184,41 @@ private val Light = lightColorScheme(
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8ED0E7),
-    onPrimary = Color(0xFF00384A),
-    primaryContainer = Color(0xFF1E4B5C),
-    onPrimaryContainer = Color(0xFFD2F0FA),
-    secondary = Color(0xFF8ED9B8),
-    onSecondary = Color(0xFF003826),
-    secondaryContainer = Color(0xFF1F4A3B),
-    onSecondaryContainer = Color(0xFFD1F6E4),
-    tertiary = Color(0xFFFFB693),
-    onTertiary = Color(0xFF552005),
-    tertiaryContainer = Color(0xFF5A3420),
-    onTertiaryContainer = Color(0xFFFFDCC8),
-    background = Color(0xFF16181B),
-    onBackground = Color(0xFFECEAE6),
-    surface = Color(0xFF16181B),
-    onSurface = Color(0xFFECEAE6),
-    surfaceVariant = Color(0xFF2A2E33),
-    onSurfaceVariant = Color(0xFFA9AEB5),
-    surfaceContainerLowest = Color(0xFF111316),
-    surfaceContainerLow = Color(0xFF1B1E21),
-    surfaceContainer = Color(0xFF202327),
-    surfaceContainerHigh = Color(0xFF282B30),
-    surfaceContainerHighest = Color(0xFF30343A),
-    outline = Color(0xFF5D636B),
-    outlineVariant = Color(0xFF33383E),
-    error = Color(0xFFFFA9A3),
-    errorContainer = Color(0xFF552725),
+    // Dusk. Primary is a soft violet; secondary (groups) teal; tertiary (personal) amber.
+    primary = Color(0xFFB9A3FF),
+    onPrimary = Color(0xFF24124F),
+    primaryContainer = Color(0xFF33246E),
+    onPrimaryContainer = Color(0xFFE6DDFF),
+    secondary = Color(0xFF5EE0C8),
+    onSecondary = Color(0xFF00382F),
+    secondaryContainer = Color(0xFF0F3836),
+    onSecondaryContainer = Color(0xFFA6F3E6),
+    tertiary = Color(0xFFF5B544),
+    onTertiary = Color(0xFF3A2400),
+    tertiaryContainer = Color(0xFF3A2A0E),
+    onTertiaryContainer = Color(0xFFFFE0A3),
+    background = Color(0xFF13111F),
+    onBackground = Color(0xFFF3F0FF),
+    surface = Color(0xFF13111F),
+    onSurface = Color(0xFFF3F0FF),
+    surfaceVariant = Color(0xFF2A2540),
+    onSurfaceVariant = Color(0xFFADA6CC),
+    surfaceContainerLowest = Color(0xFF0E0C18),
+    surfaceContainerLow = Color(0xFF18152A),
+    surfaceContainer = Color(0xFF1D1A2E),
+    surfaceContainerHigh = Color(0xFF26223A),
+    surfaceContainerHighest = Color(0xFF2F2A46),
+    outline = Color(0xFF6A6290),
+    outlineVariant = Color(0xFF332D4A),
+    error = Color(0xFFFF9A8B),
+    onError = Color(0xFF4A0F10),
+    errorContainer = Color(0xFF4F1F24),
+    onErrorContainer = Color(0xFFFFDAD4),
+    inverseSurface = Color(0xFFF3F0FF),
+    inverseOnSurface = Color(0xFF1D1A2E),
+    inversePrimary = Color(0xFF5B3FC4),
+    surfaceTint = Color(0xFFB9A3FF),
+    scrim = Color(0xFF000000),
 )
 
 private val AppShapes = Shapes(

@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.edge
+import com.shamoil.fairsplit.ui.components.categoryColors
 import androidx.compose.ui.text.style.TextOverflow
 import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
@@ -306,9 +308,10 @@ fun ExpenseRow(vm: AppViewModel, e: Expense, ref: LedgerRef, me: String, modifie
                 FitText(dayNum.format(java.util.Date(e.date)), style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.width(Space.sm))
+            val (catBg, catFg) = categoryColors(e.category)
             IconBadge(
                 if (e.kind == ExpenseKind.DUTY_COVER) Icons.Filled.Wallet else categoryIcon(e.category),
-                container = MaterialTheme.colorScheme.surfaceContainerHigh, tint = MaterialTheme.colorScheme.primary,
+                container = catBg, tint = catFg,
             )
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
@@ -414,7 +417,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
         },
         floatingActionButton = {
             if (ref is LedgerRef.Personal) {
-                ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { FitText("Add expense") })
+                ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { FitText("Add expense") }, containerColor = LocalStatus.current.fab, contentColor = LocalStatus.current.onFab)
             } else {
                 val actions = buildList {
                     add(FabAction("Add expense", Icons.AutoMirrored.Filled.ReceiptLong) { nav.addExpense(ref) })
@@ -431,7 +434,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             verticalArrangement = Arrangement.spacedBy(Space.md),
         ) {
             item {
-                AppCard(Modifier.appear(0), container = kindBg) {
+                AppCard(Modifier.appear(0), container = kindBg, edge = kind.edge()) {
                     LedgerTag(
                         onKindColour = true,
                         kind = kind,
@@ -641,7 +644,7 @@ fun PlusMenu(actions: List<FabAction>) {
                 }
             }
         }
-        androidx.compose.material3.FloatingActionButton(onClick = { open = !open }) {
+        androidx.compose.material3.FloatingActionButton(onClick = { open = !open }, containerColor = LocalStatus.current.fab, contentColor = LocalStatus.current.onFab) {
             Icon(Icons.Filled.Add, if (open) "Close menu" else "Add", Modifier.graphicsLayer { rotationZ = turn })
         }
     }

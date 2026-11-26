@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.categoryColors
 import androidx.compose.ui.text.style.TextOverflow
 import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.animation.AnimatedContent
@@ -142,6 +143,7 @@ fun PersonalScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState) {
         floatingActionButton = {
             if (tab != PersonalTab.GOALS) ExtendedFloatingActionButton(
                 onClick = { nav.addExpense(LedgerRef.Personal(me)) }, icon = { Icon(Icons.Filled.Add, null) }, text = { FitText("Add") },
+                containerColor = com.shamoil.fairsplit.ui.theme.LocalStatus.current.fab, contentColor = com.shamoil.fairsplit.ui.theme.LocalStatus.current.onFab,
             )
         },
     ) { padding ->
@@ -412,7 +414,7 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
             if (lines.isEmpty()) item { EmptyState("No budgets yet", "Plan your budget to see spending against each category.") }
             itemsIndexed(lines, key = { _, l -> "l" + l.category }) { i, l ->
                 AppCard(Modifier.appear(i + 1)) {
-                    Row2({ IconBadge(categoryIcon(l.category), size = 32.dp); Spacer(Modifier.width(Space.md)); Text(l.category, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
+                    Row2({ categoryColors(l.category).let { (cb, cf) -> IconBadge(categoryIcon(l.category), size = 32.dp, container = cb, tint = cf) }; Spacer(Modifier.width(Space.md)); Text(l.category, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
                         Column(horizontalAlignment = Alignment.End) {
                             MoneyText(l.left, style = MaterialTheme.typography.titleSmall, plainColor = if (l.over) status.negative else MaterialTheme.colorScheme.onSurface)
                             Caption(if (l.over) "over" else "left")
@@ -450,7 +452,7 @@ private fun BudgetTab(vm: AppViewModel, offset: Int) {
             }
             items(categories, key = { "e" + it.name }) { c ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(categoryIcon(c.icon), size = 32.dp)
+                    categoryColors(c.name).let { (cb, cf) -> IconBadge(categoryIcon(c.icon), size = 32.dp, container = cb, tint = cf) }
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
                         Text(c.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

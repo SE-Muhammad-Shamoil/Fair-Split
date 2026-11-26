@@ -161,17 +161,20 @@ fun AppCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    /** A thin glowing edge (Dusk's ledger colours); transparent draws none. */
+    edge: Color = Color.Transparent,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.cardColors(containerColor = container)
+    val border = if (edge == Color.Transparent) null else androidx.compose.foundation.BorderStroke(1.dp, edge)
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Card(
             onClick = onClick, modifier = modifier.fillMaxWidth().pressScale(interaction), shape = MaterialTheme.shapes.medium,
-            colors = colors, interactionSource = interaction,
+            colors = colors, interactionSource = interaction, border = border,
         ) { Column(Modifier.padding(Space.lg), content = content) }
     } else {
-        Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = colors) {
+        Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = colors, border = border) {
             Column(Modifier.padding(Space.lg), content = content)
         }
     }
@@ -553,6 +556,29 @@ fun LedgerKind.colors(): Pair<Color, Color> = when (this) {
     LedgerKind.GROUP -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     LedgerKind.PAIR -> LocalStatus.current.pairBg to LocalStatus.current.pairFg
     LedgerKind.MINE -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+}
+
+/** The glowing edge a ledger kind's tiles get in Dusk (none in light mode). */
+@Composable
+fun LedgerKind.edge(): Color {
+    val s = LocalStatus.current
+    if (!s.vivid) return Color.Transparent
+    return when (this) {
+        LedgerKind.GROUP -> s.groupEdge
+        LedgerKind.PAIR -> s.pairEdge
+        LedgerKind.MINE -> s.mineEdge
+    }
+}
+
+/**
+ * Colours for a category's icon: in Dusk each category wears one of the jewel tones (the same one
+ * every time); in light mode the calm default.
+ */
+@Composable
+fun categoryColors(name: String): Pair<Color, Color> {
+    val s = LocalStatus.current
+    if (!s.vivid) return MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.primary
+    return s.members[(name.hashCode() and 0x7fffffff) % s.members.size]
 }
 
 /** Small coloured tag naming the kind of ledger, e.g. on top of a ledger screen. */

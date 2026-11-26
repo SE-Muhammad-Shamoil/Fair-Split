@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.edge
 import androidx.compose.ui.text.style.TextOverflow
 import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +105,11 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                 Caption(f.name)
                 val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                 val hello = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
-                FitText("$hello, ${vm.member(me)?.name?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                Row {
+                    FitText("$hello, ", style = MaterialTheme.typography.headlineMedium)
+                    // Your name in Dusk's warm highlight (plain in light mode).
+                    FitText(vm.member(me)?.name?.substringBefore(' ') ?: "", style = MaterialTheme.typography.headlineMedium, color = LocalStatus.current.spark)
+                }
                 Caption("Here's your home today", style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -271,7 +276,7 @@ fun HomeScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
 @Composable
 private fun KindTile(kind: LedgerKind, amount: Long, modifier: Modifier, signed: Boolean = true, onClick: () -> Unit) {
     val (bg, fg) = kind.colors()
-    AppCard(modifier, container = bg, onClick = onClick) {
+    AppCard(modifier, container = bg, edge = kind.edge(), onClick = onClick) {
         Icon(kind.icon, null, Modifier.size(22.dp), tint = fg)
         VSpace(Space.sm)
         FitText(kind.title, style = MaterialTheme.typography.labelLarge, color = fg)
