@@ -54,9 +54,22 @@ data class ExpenseGroup(
     val createdAt: Long,
     /** Splitwise-style: show the fewest payments instead of every pairwise debt. */
     val simplifyDebts: Boolean = true,
+    /** People in this group who aren't on FairSplit: guest id to name. Everyone in the group sees them. */
+    val guests: Map<String, String> = emptyMap(),
 ) {
     /** Current people in this group. Anyone who left the home is dropped, so they're never billed. */
     fun members(flat: Flat): List<String> = if (allMembers) flat.memberIds else memberIds.filter { it in flat.memberIds }
+
+    /** Members plus guests (as guest keys): everyone an expense here can be split with. */
+    fun everyone(flat: Flat): List<String> = members(flat) + guests.keys.sorted().map { Guest.keyOf(it) }
+}
+
+/** Ids for group guests inside payers and shares, so they never clash with user ids. */
+object Guest {
+    const val PREFIX = "g_"
+    const val MAX = 30
+    fun keyOf(id: String) = PREFIX + id
+    fun isKey(id: String?) = id?.startsWith(PREFIX) == true
 }
 
 /** A 1-on-1 ledger between two members. key = sorted uids joined by "_". */
@@ -88,11 +101,23 @@ sealed class LedgerRef {
         override val routeId = uid
     }
 
+    /** A 1-on-1 ledger with someone outside the app (a contact). Private to [uid]. */
+    data class WithContact(val uid: String, val contactId: String) : LedgerRef() {
+        override val routeType = "contact"
+        override val routeId = contactId
+        /** The id the contact has inside this ledger's payers and shares. */
+        val key: String get() = Contact.keyOf(contactId)
+    }
+
+    /** Shared with other app users (so it's notified and logged in the home's feed). */
+    val isShared: Boolean get() = this is Group || this is Pair
+
     val basePath: String
         get() = when (this) {
             is Group -> "flats/$flatId/groups/$groupId"
             is Pair -> "flats/$flatId/pairs/$pairKey"
             is Personal -> "users/$uid"
+            is WithContact -> "users/$uid/contacts/$contactId"
         }
     val expensesPath: String
         get() = if (this is Personal) "$basePath/personal" else "$basePath/expenses"
@@ -111,6 +136,19 @@ data class Totals(
 ) {
     val built: Boolean get() = v >= VERSION
     companion object { const val VERSION = 2 }
+}
+
+/**
+ * Someone you keep a 1-on-1 ledger with who isn't on FairSplit (or isn't in your home).
+ * Contacts are private: only you see them and their ledger.
+ */
+data class Contact(val id: String, val name: String, val colorIndex: Int, val createdAt: Long) {
+    val key: String get() = keyOf(id)
+    companion object {
+        const val PREFIX = "c_"
+        fun keyOf(id: String) = PREFIX + id
+        fun isKey(id: String?) = id?.startsWith(PREFIX) == true
+    }
 }
 
 object ExpenseKind {

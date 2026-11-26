@@ -9,6 +9,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.shamoil.fairsplit.FairSplitApp
 import com.shamoil.fairsplit.data.Activity
 import com.shamoil.fairsplit.data.Totals
+import com.shamoil.fairsplit.data.Contact
+import com.shamoil.fairsplit.data.Guest
 import com.shamoil.fairsplit.push.Push
 import com.shamoil.fairsplit.data.Advance
 import com.shamoil.fairsplit.data.Away
@@ -362,7 +364,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pairs: StateFlow<List<PairLedger>> = combine(flatId, uid) { f, u -> f to u }
         .flatMapLatest { (f, u) -> if (f == null || u == null) flowOf(emptyList()) else repo.pairs(f, u) }.state(emptyList())
 
-    fun member(id: String?): Member? = members.value.firstOrNull { it.uid == id }
+    /**
+     * A home member, or a contact shown like one (so names, avatars and rows work the same in a
+     * contact's ledger).
+     */
+    fun member(id: String?): Member? {
+        if (Contact.isKey(id)) {
+            val c = contacts.value.firstOrNull { it.key == id } ?: return null
+            return Member(c.key, c.name, "", c.colorIndex, "CONTACT", c.createdAt)
+        }
+        if (Guest.isKey(id)) {
+            val gid = id!!.removePrefix(Guest.PREFIX)
+            val name = groups.value.firstNotNullOfOrNull { it.guests[gid] } ?: return null
+            return Member(id, name, "", (gid.hashCode() and 0x7fffffff) % 6, "GUEST", 0)
+        }
+        return members.value.firstOrNull { it.uid == id }
+    }
     fun name(id: String?): String = if (id == uid.value) "You" else member(id)?.name ?: "Someone"
 
     /** Groups this user belongs to. */
@@ -438,11 +455,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else combine(gs.map { g -> ledger(LedgerRef.Group(f, g.id)).map { g.id to it } }) { it.toMap() }
         }.state(emptyMap())
 
-    val pairLedgers: StateFlow<Map<String, LedgerData>> = combine(pairs, flatId) { p, f -> p to f }
-        .flatMapLatest { (ps, f) ->
+    // ---------- contacts (1-on-1 ledgers with people outside the app) ----------
+
+    val contacts: StateFlow<List<Contact>> = uid.flatMapLatest { u -> if (u == null) flowOf(emptyList()) else repo.contacts(u) }
+        .map { l -> l.sortedBy { it.name.lowercase() } }.state(emptyList())
+
+    private val contactLedgers: Flow<Map<String, LedgerData>> = combine(contacts, uid) { c, u -> c to u }
+        .flatMapLatest { (cs, u) ->
+            if (u == null || cs.isEmpty()) flowOf(emptyMap())
+            else combine(cs.map { c -> ledger(LedgerRef.WithContact(u, c.id)).map { c.key to it } }) { it.toMap() }
+        }
+
+    fun saveContact(c: Contact, onDone: (String) -> Unit = {}) {
+        val u = uid.value ?: return
+        val err = Validate.name(c.name)
+        if (err != null) { say(err); return }
+        launchAction(if (c.id.isEmpty()) "${c.name.trim()} added" else "Saved") {
+            val color = if (c.id.isEmpty()) contacts.value.size % 6 else c.colorIndex
+            onDone(repo.saveContact(u, c.copy(name = Validate.clean(c.name), colorIndex = color)))
+        }
+    }
+
+    /** Adds someone who isn't on FairSplit to a group, so expenses can be split with them. */
+    fun addGuest(groupId: String, name: String, onDone: (String) -> Unit = {}) {
+        val s = ready() ?: return
+        val err = Validate.name(name)
+        if (err != null) { say(err); return }
+        val g = groups.value.firstOrNull { it.id == groupId } ?: return
+        if (g.guests.size >= Guest.MAX) { say("A group can have up to ${Guest.MAX} people who aren't on FairSplit"); return }
+        launchAction("${Validate.clean(name)} added to ${g.name}") { onDone(repo.addGuest(s.flat.id, groupId, Validate.clean(name), s.uid)) }
+    }
+
+    /** Removes a guest, only once they're settled up (so nobody's balance silently changes meaning). */
+    fun removeGuest(groupId: String, guestKey: String) {
+        val s = ready() ?: return
+        val owed = ledger(LedgerRef.Group(s.flat.id, groupId)).value.net[guestKey] ?: 0L
+        if (owed != 0L) { say("Settle up with ${name(guestKey)} first"); return }
+        launchAction("${name(guestKey)} removed") { repo.removeGuest(s.flat.id, groupId, guestKey) }
+    }
+
+    fun deleteContact(c: Contact, onDone: () -> Unit = {}) {
+        val u = uid.value ?: return
+        launchAction("${c.name} removed") { repo.deleteContact(u, c.id); onDone() }
+    }
+
+    /** 1-on-1 ledgers: with each home member, and with each of your contacts (keyed by contact key). */
+    val pairLedgers: StateFlow<Map<String, LedgerData>> = combine(
+        combine(pairs, flatId) { p, f -> p to f }.flatMapLatest { (ps, f) ->
             if (f == null || ps.isEmpty()) flowOf(emptyMap())
             else combine(ps.map { p -> ledger(LedgerRef.Pair(f, p.key)).map { p.key to it } }) { it.toMap() }
-        }.state(emptyMap())
+        },
+        contactLedgers,
+    ) { a, b -> a + b }.state(emptyMap())
 
     val personal: StateFlow<LedgerData> =
         uid.flatMapLatest { if (it == null) flowOf(LedgerData()) else ledger(LedgerRef.Personal(it)) }.state(LedgerData())
@@ -654,7 +718,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 updatedAt = if (isNew) 0 else System.currentTimeMillis(),
             )
             repo.saveExpense(ref, saved)
-            if (ref !is LedgerRef.Personal) {
+            if (ref.isShared) {
                 repo.log(s.flat.id, s.uid, if (isNew) "added ${e.title}" else "edited ${e.title}")
                 pushAbout(Push.Event.EXPENSE, "${ref.expensesPath}/${e.id}")
             }
@@ -666,7 +730,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = ready() ?: return
         launchAction("Deleted") {
             repo.deleteExpense(ref, e.id)
-            if (ref !is LedgerRef.Personal) {
+            if (ref.isShared) {
                 val people = (e.payers.keys + e.shares.keys).toList()
                 val logId = repo.log(s.flat.id, s.uid, "deleted ${e.title} (${Money.format(e.amount)})", people)
                 pushAbout(Push.Event.ACTIVITY, "flats/${s.flat.id}/activity/$logId")
@@ -682,8 +746,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val ids = publishDrafts(s, drafts, audience)
             val now = System.currentTimeMillis()
             val id = repo.addSettlement(ref, Settlement("", from, to, amount, method, SettlementStatus.CONFIRMED, note, ids, now, s.uid))
-            repo.log(s.flat.id, s.uid, "recorded ${member(from)?.name ?: "someone"} paying ${member(to)?.name ?: "someone"} ${Money.format(amount)}")
-            if (ref !is LedgerRef.Personal) pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
+            if (ref.isShared) {
+                repo.log(s.flat.id, s.uid, "recorded ${member(from)?.name ?: "someone"} paying ${member(to)?.name ?: "someone"} ${Money.format(amount)}")
+                pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
+            }
             onDone()
         }
     }
@@ -692,6 +758,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = ready() ?: return
         launchAction("Payment removed") {
             repo.deleteSettlement(ref, p.id)
+            if (!ref.isShared) return@launchAction
             val logId = repo.log(
                 s.flat.id, s.uid,
                 "removed the payment from ${member(p.from)?.name ?: "someone"} to ${member(p.to)?.name ?: "someone"} (${Money.format(p.amount)})",
@@ -916,7 +983,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { localMedia.put(d.id, d.kind, d.file) }
             repo.addMedia(
                 s.flat.id,
-                MediaMeta(d.id, d.kind, sha, size, s.uid, (audience + s.uid).distinct(), listOf(s.uid), d.thumb, d.durationMs, System.currentTimeMillis()),
+                // Contacts aren't app users, so they're never in a file's audience.
+                MediaMeta(d.id, d.kind, sha, size, s.uid, (audience.filterNot { Contact.isKey(it) } + s.uid).distinct(), listOf(s.uid), d.thumb, d.durationMs, System.currentTimeMillis()),
             )
             ids += d.id
         }

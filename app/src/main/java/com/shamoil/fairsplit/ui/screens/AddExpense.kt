@@ -118,11 +118,14 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
     val f = flat ?: return
 
     val people: List<String> = when (ref) {
-        is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.members(f) ?: listOf(me)
+        is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.everyone(f) ?: listOf(me)
         is LedgerRef.Pair -> ref.pairKey.split("_")
         is LedgerRef.Personal -> listOf(me)
+        is LedgerRef.WithContact -> listOf(me, ref.key)
     }
-    val peopleMembers = members.filter { it.uid in people }
+    // Members, guests and contacts alike (vm.member resolves all three).
+    vm.contacts.collectAsState().value
+    val peopleMembers = people.mapNotNull { vm.member(it) }
     val shared = ref !is LedgerRef.Personal
 
     var title by rememberSaveable { mutableStateOf("") }
@@ -200,11 +203,13 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
         is LedgerRef.Group -> LedgerKind.GROUP
         is LedgerRef.Pair -> LedgerKind.PAIR
         is LedgerRef.Personal -> LedgerKind.MINE
+        is LedgerRef.WithContact -> LedgerKind.PAIR
     }
     val ledgerName = when (ref) {
         is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.name ?: "Group"
         is LedgerRef.Pair -> "You and ${vm.name(ref.pairKey.split("_").firstOrNull { it != me })}"
         is LedgerRef.Personal -> "Personal"
+        is LedgerRef.WithContact -> "You and ${vm.name(ref.key)}"
     }
     // Most expenses are "I paid, split equally", so those details start folded away.
     var detailsOpen by rememberSaveable { mutableStateOf(editId != null) }

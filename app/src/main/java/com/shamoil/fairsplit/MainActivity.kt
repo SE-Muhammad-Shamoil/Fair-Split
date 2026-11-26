@@ -270,13 +270,13 @@ private fun MainNav(vm: AppViewModel) {
         }
         composable(Routes.SETTINGS) { SettingsScreen(vm, nav, snackbar) { permLauncher.launch(nearbyPermissions()) } }
         composable(Routes.LEDGER) { e ->
-            LedgerScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id), nav, snackbar)
+            LedgerScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id, vm.uid.value ?: ""), nav, snackbar)
         }
         composable(Routes.ADD, arguments = listOf(navArgument("edit") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
-            AddExpenseScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id), e.arguments?.getString("edit"), nav, snackbar)
+            AddExpenseScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id, vm.uid.value ?: ""), e.arguments?.getString("edit"), nav, snackbar)
         }
         composable(Routes.EXPENSE) { e ->
-            ExpenseDetailScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id), e.arguments?.getString("eid")!!, nav, snackbar)
+            ExpenseDetailScreen(vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id, vm.uid.value ?: ""), e.arguments?.getString("eid")!!, nav, snackbar)
         }
         composable(
             Routes.SETTLE,
@@ -287,7 +287,7 @@ private fun MainNav(vm: AppViewModel) {
             ),
         ) { e ->
             SettleScreen(
-                vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id),
+                vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id, vm.uid.value ?: ""),
                 e.arguments?.getString("from"), e.arguments?.getString("to"), e.arguments?.getLong("amount") ?: 0L, nav, snackbar,
             )
         }

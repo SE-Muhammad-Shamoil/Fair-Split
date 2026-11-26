@@ -49,6 +49,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.ui.graphics.graphicsLayer
+import com.shamoil.fairsplit.domain.Validate
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Edit
@@ -128,9 +132,21 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     val pairLedgers by vm.pairLedgers.collectAsState()
     val members by vm.members.collectAsState()
     val personal by vm.personal.collectAsState()
+    val contacts by vm.contacts.collectAsState()
+    var addingContact by remember { mutableStateOf(false) }
     val me = uid ?: return
     val f = flat ?: return
     val tab by vm.moneyTab.collectAsState()
+    if (addingContact) {
+        PersonNameDialog(
+            title = "Add a person",
+            body = "For someone who isn't on FairSplit or isn't in your home. Only you can see them and your ledger with them.",
+            onDismiss = { addingContact = false },
+        ) { name ->
+            addingContact = false
+            vm.saveContact(com.shamoil.fairsplit.data.Contact("", name, 0, 0)) { id -> nav.ledger(LedgerRef.WithContact(me, id)) }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(padding)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm)) {
@@ -189,14 +205,26 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                     }
                     LedgerKind.PAIR -> {
                         val others = members.filter { it.uid != me }
-                        if (others.isEmpty()) item {
-                            EmptyState("Nobody else here yet", "Once others join your home, each one gets a private 1-on-1 ledger with you here.")
+                        if (others.isEmpty() && contacts.isEmpty()) item {
+                            EmptyState("No 1-on-1 ledgers yet", "Everyone who joins your home gets a 1-on-1 ledger with you here. For anyone else, add them below.")
                         }
+                        if (others.isNotEmpty()) item { SectionLabel("In your home") }
                         itemsIndexed(others, key = { _, m -> "p" + m.uid }) { i, m ->
                             val bal = pairLedgers[PairLedger.keyOf(me, m.uid)]?.net?.get(me) ?: 0L
                             AppCard(Modifier.appear(i), onClick = { vm.openPair(m.uid) { nav.ledger(LedgerRef.Pair(f.id, it)) } }) {
                                 MemberRow(m, subtitle = "You and ${m.name.substringBefore(' ')}") { BalanceColumn(bal) }
                             }
+                        }
+                        // People who aren't on FairSplit: a private ledger only you keep.
+                        item { SectionLabel("Not on FairSplit") }
+                        itemsIndexed(contacts, key = { _, c -> "c" + c.id }) { i, c ->
+                            val bal = pairLedgers[c.key]?.net?.get(me) ?: 0L
+                            AppCard(Modifier.appear(others.size + i), onClick = { nav.ledger(LedgerRef.WithContact(me, c.id)) }) {
+                                MemberRow(vm.member(c.key), subtitle = "Only you see this ledger") { BalanceColumn(bal) }
+                            }
+                        }
+                        item {
+                            FilledTonalButton(onClick = { addingContact = true }, modifier = Modifier.fillMaxWidth()) { IconText(Icons.Filled.PersonAdd, "Add a person") }
                         }
                     }
                     LedgerKind.MINE -> {
@@ -336,16 +364,19 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
         is LedgerRef.Group -> LedgerKind.GROUP
         is LedgerRef.Pair -> LedgerKind.PAIR
         is LedgerRef.Personal -> LedgerKind.MINE
+        is LedgerRef.WithContact -> LedgerKind.PAIR
     }
     val title = when (ref) {
         is LedgerRef.Group -> group?.name ?: "Group"
         is LedgerRef.Pair -> "You and ${vm.name(ref.pairKey.split("_").firstOrNull { it != me })}"
         is LedgerRef.Personal -> "Personal"
+        is LedgerRef.WithContact -> "You and ${vm.name(ref.key)}"
     }
     val people: List<String> = when (ref) {
-        is LedgerRef.Group -> group?.members(f) ?: emptyList()
+        is LedgerRef.Group -> group?.everyone(f) ?: emptyList()
         is LedgerRef.Pair -> ref.pairKey.split("_")
         is LedgerRef.Personal -> listOf(me)
+        is LedgerRef.WithContact -> listOf(me, ref.key)
     }
     val net = data.net
     val simplify = group?.simplifyDebts ?: true
@@ -361,6 +392,9 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showOthers by rememberSaveable { mutableStateOf(false) }
     var removingPayment by remember { mutableStateOf<com.shamoil.fairsplit.data.Settlement?>(null) }
+    var addingPerson by remember { mutableStateOf(false) }
+    var editingContact by remember { mutableStateOf(false) }
+    vm.contacts.collectAsState().value
     val usedCategories = data.expenses.map { it.category }.distinct().sorted()
     val filtered = data.expenses.filter { e ->
         (categoryFilter == null || e.category == categoryFilter) &&
@@ -373,9 +407,19 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
         title = title, onBack = nav::back, snackbar = snackbar,
         actions = {
             if (ref is LedgerRef.Group) IconButton(onClick = { nav.groupEdit(ref.groupId) }) { Icon(Icons.Filled.Edit, "Edit group") }
+            if (ref is LedgerRef.WithContact) IconButton(onClick = { editingContact = true }) { Icon(Icons.Filled.Edit, "Edit contact") }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add expense") })
+            if (ref is LedgerRef.Personal) {
+                ExtendedFloatingActionButton(onClick = { nav.addExpense(ref) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add expense") })
+            } else {
+                val actions = buildList {
+                    add(FabAction("Add expense", Icons.AutoMirrored.Filled.ReceiptLong) { nav.addExpense(ref) })
+                    add(FabAction("Record a payment", Icons.Filled.Payments) { nav.settle(ref) })
+                    if (ref is LedgerRef.Group) add(FabAction("Add a person", Icons.Filled.PersonAdd) { addingPerson = true })
+                }
+                PlusMenu(actions)
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -392,6 +436,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                             is LedgerRef.Group -> "Group ledger · ${plural(people.size, "person", "people")}"
                             is LedgerRef.Pair -> "1-on-1 ledger · only you two"
                             is LedgerRef.Personal -> "Private · only you"
+                            is LedgerRef.WithContact -> "1-on-1 · not on FairSplit · only you see this"
                         },
                     )
                     VSpace(Space.md)
@@ -551,6 +596,111 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
             dismissButton = { TextButton(onClick = { removingPayment = null }) { Text("Cancel") } },
         )
     }
+    if (addingPerson && ref is LedgerRef.Group) {
+        PersonNameDialog(
+            title = "Add a person",
+            body = "For someone who isn't on FairSplit. Everyone in ${group?.name ?: "this group"} can split expenses with them.",
+            onDismiss = { addingPerson = false },
+        ) { name -> vm.addGuest(ref.groupId, name); addingPerson = false }
+    }
+    if (editingContact && ref is LedgerRef.WithContact) {
+        val c = vm.contacts.collectAsState().value.firstOrNull { it.id == ref.contactId }
+        if (c != null) ContactDialog(vm, c, net[ref.key] ?: 0L, onDismiss = { editingContact = false }, onDeleted = { editingContact = false; nav.back() })
+    }
+}
+
+/** One entry in a ledger's + menu. */
+data class FabAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val onClick: () -> Unit)
+
+/**
+ * The ledger's + button. Tapping it reveals the actions above it (Add expense, Record a payment,
+ * and Add a person in groups); tapping again, or picking one, closes it.
+ */
+@Composable
+fun PlusMenu(actions: List<FabAction>) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 45f else 0f, label = "plus")
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        AnimatedVisibility(
+            open,
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                actions.forEach { a ->
+                    ExtendedFloatingActionButton(
+                        onClick = { open = false; a.onClick() },
+                        icon = { Icon(a.icon, null) },
+                        text = { Text(a.label) },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.FloatingActionButton(onClick = { open = !open }) {
+            Icon(Icons.Filled.Add, if (open) "Close menu" else "Add", Modifier.graphicsLayer { rotationZ = turn })
+        }
+    }
+}
+
+/** Asks for a name (adding a person who isn't on FairSplit). */
+@Composable
+fun PersonNameDialog(title: String, body: String, initial: String = "", confirm: String = "Add", onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
+    val error = if (name.isBlank()) null else Validate.name(name)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Caption(body)
+                SoftField(name, { name = it.take(Limits.NAME + 5) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank() && error == null) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Rename or delete a contact. Deleting removes their whole ledger, so it warns about any balance. */
+@Composable
+private fun ContactDialog(vm: AppViewModel, c: com.shamoil.fairsplit.data.Contact, balance: Long, onDismiss: () -> Unit, onDeleted: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(c.name) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val error = if (name.isBlank()) "Enter a name" else Validate.name(name)
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${c.name}?") },
+            text = {
+                Text(
+                    (if (balance != 0L) "You're not settled: ${if (balance < 0) "they owe you" else "you owe them"} ${Money.format(kotlin.math.abs(balance))}. " else "") +
+                        "Their whole ledger is deleted. This can't be undone."
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.deleteContact(c, onDeleted) }) { Text("Delete", color = LocalStatus.current.negative) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit ${c.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Caption("Only you can see this person and their ledger.")
+                SoftField(name, { name = it.take(Limits.NAME + 5) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { confirmDelete = true }, contentPadding = PaddingValues(0.dp)) {
+                    Text("Delete ${c.name}", color = LocalStatus.current.negative)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.saveContact(c.copy(name = name)); onDismiss() }, enabled = error == null) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

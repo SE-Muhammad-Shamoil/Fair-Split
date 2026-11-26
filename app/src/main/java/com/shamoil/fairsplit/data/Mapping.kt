@@ -42,6 +42,7 @@ fun DocumentSnapshot.toGroup() = ExpenseGroup(
     archived = bool("archived"),
     createdAt = long("createdAt"),
     simplifyDebts = getBoolean("simplifyDebts") ?: true,
+    guests = (get("guests") as? Map<*, *>)?.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }?.toMap() ?: emptyMap(),
 )
 
 fun DocumentSnapshot.toPair() = PairLedger(id, strList("memberIds"))
@@ -137,3 +138,5 @@ fun DocumentSnapshot.toGoal() = Goal(id, str("name"), str("icon").ifEmpty { "sta
 fun DocumentSnapshot.toAccount() = Account(id, str("name"), str("icon").ifEmpty { "cash" }, long("opening"), long("createdAt"))
 
 fun DocumentSnapshot.toTotals() = Totals(net = longMap("net"), accounts = longMap("accounts"), v = int("v"))
+
+fun DocumentSnapshot.toContact() = Contact(id, str("name"), int("colorIndex"), long("createdAt"))

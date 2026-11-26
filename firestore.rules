@@ -71,7 +71,8 @@ service cloud.firestore {
 
     function validGroup(d) {
       return name(d.name, 40) && str(d.icon, 16) && list(d.memberIds, 50) && d.allMembers is bool
-        && d.buyoutEnabled is bool && d.archived is bool;
+        && d.buyoutEnabled is bool && d.archived is bool
+        && (!('guests' in d) || (d.guests is map && d.guests.size() <= 30));
     }
 
     // ---------- users and personal data ----------
@@ -122,6 +123,23 @@ service cloud.firestore {
       match /categories/{id} {
         allow read, delete: if signedIn() && me() == uid;
         allow create, update: if signedIn() && me() == uid && name(request.resource.data.name, 24) && str(request.resource.data.icon, 16);
+      }
+      // Contacts: people outside the app you keep a private 1-on-1 ledger with. Owner only.
+      match /contacts/{c} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && name(request.resource.data.name, 40);
+        match /expenses/{e} {
+          allow read, delete: if signedIn() && me() == uid;
+          allow create, update: if signedIn() && me() == uid && validExpense(request.resource.data);
+        }
+        match /settlements/{s} {
+          allow read, delete: if signedIn() && me() == uid;
+          allow create, update: if signedIn() && me() == uid && validSettlement(request.resource.data);
+        }
+        match /meta/{doc} {
+          allow read, delete: if signedIn() && me() == uid;
+          allow create, update: if signedIn() && me() == uid && doc == 'totals' && validTotals(request.resource.data);
+        }
       }
     }
 

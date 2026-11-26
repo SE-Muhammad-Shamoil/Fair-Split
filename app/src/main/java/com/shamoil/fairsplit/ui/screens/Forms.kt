@@ -45,6 +45,9 @@ import com.shamoil.fairsplit.domain.Validate
 import com.shamoil.fairsplit.ui.components.FormAction
 import com.shamoil.fairsplit.ui.components.MemberPicker
 import com.shamoil.fairsplit.ui.components.Row2
+import com.shamoil.fairsplit.ui.components.IconText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import com.shamoil.fairsplit.ui.components.ScreenScaffold
 import com.shamoil.fairsplit.ui.components.SectionLabel
 import com.shamoil.fairsplit.ui.theme.Space
@@ -57,12 +60,14 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
     val flat by vm.flat.collectAsState()
     val groups by vm.groups.collectAsState()
     vm.members.collectAsState().value
+    vm.contacts.collectAsState().value
     val me = uid ?: return
     val f = flat ?: return
     val people = when (ref) {
-        is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.members(f) ?: listOf(me)
+        is LedgerRef.Group -> groups.firstOrNull { it.id == ref.groupId }?.everyone(f) ?: listOf(me)
         is LedgerRef.Pair -> ref.pairKey.split("_")
         is LedgerRef.Personal -> listOf(me)
+        is LedgerRef.WithContact -> listOf(me, ref.key)
     }
 
     var from by rememberSaveable { mutableStateOf(from0?.takeIf { it.isNotEmpty() } ?: me) }
@@ -121,6 +126,14 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
     var archived by rememberSaveable { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(groupId == null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var addingGuest by remember { mutableStateOf(false) }
+    if (addingGuest && existing != null) {
+        PersonNameDialog(
+            title = "Add a person",
+            body = "For someone who isn't on FairSplit. Everyone in ${existing.name} can split expenses with them.",
+            onDismiss = { addingGuest = false },
+        ) { n -> vm.addGuest(existing.id, n); addingGuest = false }
+    }
 
     LaunchedEffect(existing) {
         if (!loaded && existing != null) {
@@ -137,6 +150,7 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
         val g = ExpenseGroup(
             id = existing?.id ?: "", name = name.trim(), icon = icon, memberIds = ids, allMembers = allMembers,
             buyoutEnabled = buyout, fundHolderId = holder, archived = archived, createdAt = existing?.createdAt ?: 0, simplifyDebts = simplify,
+            guests = existing?.guests ?: emptyMap(),
         )
         vm.saveGroup(g) { nav.back() }
     }
@@ -152,6 +166,15 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
             SectionLabel("Members")
             SwitchRow("Everyone in the home", "People who join later are added automatically", allMembers) { allMembers = it }
             if (!allMembers) MemberPicker(members, selected, { u -> selected = if (u in selected) selected - u else selected + u })
+            if (existing != null) {
+                SectionLabel("Not on FairSplit")
+                Caption("People in this group who don't use the app. Everyone here can split expenses with them.")
+                existing.guests.entries.sortedBy { it.value.lowercase() }.forEach { (id, n) ->
+                    val key = com.shamoil.fairsplit.data.Guest.keyOf(id)
+                    Row2({ Text(n) }, { TextButton(onClick = { vm.removeGuest(existing.id, key) }) { Text("Remove") } })
+                }
+                TextButton(onClick = { addingGuest = true }) { IconText(Icons.Filled.Add, "Add a person") }
+            }
             SectionLabel("Balances")
             SwitchRow("Simplify debts", "Show the fewest payments that settle everyone, instead of every person-to-person debt", simplify) { simplify = it }
             SectionLabel("Duty buy-out")

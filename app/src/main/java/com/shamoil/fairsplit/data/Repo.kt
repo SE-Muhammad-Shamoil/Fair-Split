@@ -211,11 +211,25 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
                 "name" to group.name, "icon" to group.icon, "memberIds" to group.memberIds,
                 "allMembers" to group.allMembers, "buyoutEnabled" to group.buyoutEnabled,
                 "fundHolderId" to group.fundHolderId, "archived" to group.archived, "simplifyDebts" to group.simplifyDebts,
+                "guests" to group.guests,
                 "createdAt" to (if (group.createdAt == 0L) now() else group.createdAt),
             )
         ).done()
         if (group.id.isEmpty()) log(flatId, uid, "created the group ${group.name}")
         return ref.id
+    }
+
+    /** Adds a person who isn't on FairSplit to a group, and returns their guest key. */
+    suspend fun addGuest(flatId: String, groupId: String, name: String, uid: String): String {
+        val id = col("ids").document().id.take(12)
+        db.document("flats/$flatId/groups/$groupId").update("guests.$id", name).done()
+        log(flatId, uid, "added $name to a group")
+        return Guest.keyOf(id)
+    }
+
+    suspend fun removeGuest(flatId: String, groupId: String, guestKey: String) {
+        val id = guestKey.removePrefix(Guest.PREFIX)
+        db.document("flats/$flatId/groups/$groupId").update("guests.$id", FieldValue.delete()).done()
     }
 
     fun pairs(flatId: String, uid: String) =
@@ -594,7 +608,30 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         kotlinx.coroutines.flow.flow { f.collect { emit(it ?: true) } }
     }
 
+    // ---------- contacts (people outside the app; private to the user) ----------
+
+    fun contacts(uid: String) = queryFlow(col("users/$uid/contacts")) { it.toContact() }
+
+    /** Adds or renames a contact and returns its id. */
+    suspend fun saveContact(uid: String, c: Contact): String {
+        val ref = if (c.id.isEmpty()) col("users/$uid/contacts").document() else col("users/$uid/contacts").document(c.id)
+        ref.set(mapOf("name" to c.name, "colorIndex" to c.colorIndex, "createdAt" to (if (c.createdAt > 0) c.createdAt else now())), SetOptions.merge()).done()
+        return ref.id
+    }
+
+    /** Deletes a contact together with its whole ledger. */
+    suspend fun deleteContact(uid: String, id: String) {
+        val base = "users/$uid/contacts/$id"
+        for (sub in listOf("expenses", "settlements", "meta")) {
+            val docs = try { col("$base/$sub").get().await().documents } catch (e: Exception) { emptyList() }
+            docs.chunked(400).forEach { chunk -> val b = db.batch(); chunk.forEach { b.delete(it.reference) }; b.commit().done() }
+        }
+        db.document(base).delete().done()
+    }
+
     suspend fun deletePersonalData(uid: String) {
+        val contactIds = try { col("users/$uid/contacts").get().await().documents.map { it.id } } catch (e: Exception) { emptyList() }
+        contactIds.forEach { deleteContact(uid, it) }
         for (sub in listOf("personal", "budgets", "goals", "accounts", "categories", "meta")) {
             val docs = try { col("users/$uid/$sub").get().await().documents } catch (e: Exception) { emptyList() }
             docs.chunked(400).forEach { chunk ->

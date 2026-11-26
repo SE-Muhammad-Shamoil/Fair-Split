@@ -47,8 +47,9 @@ class Nav(val controller: NavHostController) {
     fun excuse() = go(Routes.EXCUSE)
 }
 
-fun refOf(type: String, id: String, flatId: String): LedgerRef = when (type) {
+fun refOf(type: String, id: String, flatId: String, uid: String): LedgerRef = when (type) {
     "group" -> LedgerRef.Group(flatId, id)
     "pair" -> LedgerRef.Pair(flatId, id)
+    "contact" -> LedgerRef.WithContact(uid, id)
     else -> LedgerRef.Personal(id)
 }
