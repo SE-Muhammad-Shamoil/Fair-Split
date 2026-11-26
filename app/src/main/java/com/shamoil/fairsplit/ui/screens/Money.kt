@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import com.shamoil.fairsplit.domain.Validate
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
@@ -483,12 +484,12 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                                 Spacer(Modifier.width(Space.md))
                                 Column(Modifier.weight(1f)) {
                                     Text(if (owesMe) "${vm.name(other)} owes you" else "You owe ${vm.name(other)}", style = MaterialTheme.typography.bodyMedium)
-                                    MoneyText(t.amount, style = MaterialTheme.typography.titleSmall, plainColor = if (owesMe) status.positive else status.warning)
-                                    Row {
-                                        TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }, contentPadding = PaddingValues(horizontal = 0.dp)) { FitText("Record payment") }
+                                    VSpace(Space.xs)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        SettleUpButton(t.amount, if (owesMe) status.positive else status.warning) { nav.settle(ref, t.from, t.to, t.amount) }
                                         if (owesMe) {
-                                            Spacer(Modifier.width(Space.md))
-                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }, contentPadding = PaddingValues(horizontal = 0.dp)) { FitText("Remind") }
+                                            Spacer(Modifier.width(Space.sm))
+                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }) { FitText("Remind") }
                                         }
                                     }
                                 }
@@ -501,8 +502,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                                     others.forEach { t ->
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Caption("${vm.name(t.from)} owes ${vm.name(t.to)}", Modifier.weight(1f))
-                                            MoneyText(t.amount, style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { nav.settle(ref, t.from, t.to, t.amount) }) { FitText("Record") }
+                                            SettleUpButton(t.amount, MaterialTheme.colorScheme.onSurface, small = true) { nav.settle(ref, t.from, t.to, t.amount) }
                                         }
                                     }
                                 }
@@ -612,6 +612,25 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     if (editingContact && ref is LedgerRef.WithContact) {
         val c = vm.contacts.collectAsState().value.firstOrNull { it.id == ref.contactId }
         if (c != null) ContactDialog(vm, c, net[ref.key] ?: 0L, onDismiss = { editingContact = false }, onDeleted = { editingContact = false; nav.back() })
+    }
+}
+
+/**
+ * "Settle up Rs 500": the words in front of the amount, as one button that opens the payment form
+ * filled in with the people and the amount.
+ */
+@Composable
+private fun SettleUpButton(amount: Long, amountColor: Color, small: Boolean = false, onClick: () -> Unit) {
+    androidx.compose.material3.FilledTonalButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = if (small) Space.md else Space.lg, vertical = Space.xs),
+        modifier = if (small) Modifier.padding(vertical = Space.xs) else Modifier,
+    ) {
+        FitText("Settle up ", style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+        // Light mode's green is too pale on this button (4.3:1), so it takes the button's own dark green there.
+        val s = LocalStatus.current
+        val shown = if (!s.vivid && amountColor == s.positive) MaterialTheme.colorScheme.onSecondaryContainer else amountColor
+        MoneyText(amount, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall, plainColor = shown)
     }
 }
 
