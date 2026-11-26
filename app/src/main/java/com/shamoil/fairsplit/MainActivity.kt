@@ -287,11 +287,13 @@ private fun MainNav(vm: AppViewModel) {
                 navArgument("from") { type = NavType.StringType; defaultValue = "" },
                 navArgument("to") { type = NavType.StringType; defaultValue = "" },
                 navArgument("amount") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("edit") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { e ->
             SettleScreen(
                 vm, refOf(e.arguments?.getString("type")!!, e.arguments?.getString("id")!!, f.id, vm.uid.value ?: ""),
                 e.arguments?.getString("from"), e.arguments?.getString("to"), e.arguments?.getLong("amount") ?: 0L, nav, snackbar,
+                editId = e.arguments?.getString("edit")?.takeIf { it.isNotEmpty() },
             )
         }
         composable(Routes.GROUP_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->

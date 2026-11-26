@@ -135,12 +135,14 @@ export function expensePushes(e: Doc, path: string, ctx: Ctx): Push[] | string {
  */
 export function paymentPushes(s: Doc, path: string, ctx: Ctx): Push[] | string {
   const from = str(s.from), to = str(s.to);
-  const recorder = str(s.createdBy) || from;
-  if (recorder !== ctx.caller) return "not yours";
-  if (ctx.now - num(s.createdAt) > FRESH_MS) return "not new";
+  const edited = str(s.updatedBy) !== "";
+  const actor = edited ? str(s.updatedBy) : (str(s.createdBy) || from);
+  const when = edited ? num(s.updatedAt) : num(s.createdAt);
+  if (actor !== ctx.caller) return "not yours";
+  if (ctx.now - when > FRESH_MS) return "not new";
   const amount = money(num(s.amount), ctx.currency);
   const by = clean(ctx.name(ctx.caller), 40);
-  const tail = (ctx.caller === from || ctx.caller === to) ? "" : ` (recorded by ${by})`;
+  const tail = edited ? ` (edited by ${by})` : (ctx.caller === from || ctx.caller === to) ? "" : ` (recorded by ${by})`;
   return others([from, to], ctx).map((uid) => ({
     uid, title: ctx.ledgerTitle(uid), tag: path,
     body: uid === to

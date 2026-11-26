@@ -203,7 +203,12 @@ data class Settlement(
     val createdAt: Long,
     /** Who recorded it (anyone in the ledger can record a payment between any two people). */
     val createdBy: String = "",
-)
+    /** Who last edited it, and when; shown as an "Edited" tag. Empty if never edited. */
+    val updatedBy: String = "",
+    val updatedAt: Long = 0,
+) {
+    val edited: Boolean get() = updatedBy.isNotEmpty()
+}
 
 /** One place in a duty turn, used to work out paid cover from a buy-out advance. */
 data class Slot(

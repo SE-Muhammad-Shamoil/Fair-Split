@@ -104,5 +104,19 @@ class TotalsTest {
         assert(Balances.net(emptyList(), listOf(s)) == mapOf("a" to 100L, "b" to -100L))
     }
 
+    @Test
+    fun editingAPaymentMovesTotalsByTheDifference() {
+        val e = Expense("e", "t", 1000, "Food", 0, "", mapOf("a" to 1000L), mapOf("a" to 500L, "b" to 500L), "EQUAL", emptyList(), "a", 0)
+        val old = Settlement("s", "b", "a", 200, "Cash", SettlementStatus.CONFIRMED, "", emptyList(), 0, "b")
+        // Edited: the amount was really 500, and someone else recorded the correction.
+        val new = old.copy(amount = 500, updatedBy = "c", updatedAt = 1)
+        val running = mutableMapOf<String, Long>()
+        add(running, Balances.impact(e)); add(running, Balances.impact(old))
+        add(running, Balances.delta(Balances.impact(new), Balances.impact(old)))
+        assertEquals(clean(Balances.net(listOf(e), listOf(new))), clean(running))
+        assertEquals(emptyMap<String, Long>(), clean(running)) // fully settled after the correction
+        assert(new.edited && !old.edited)
+    }
+
     private fun <T> Collection<T>.randomOrNull(r: Random): T? = if (isEmpty()) null else elementAt(r.nextInt(size))
 }

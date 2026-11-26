@@ -12,7 +12,7 @@ object Routes {
     const val LEDGER = "ledger/{type}/{id}"
     const val ADD = "add/{type}/{id}?edit={edit}"
     const val EXPENSE = "expense/{type}/{id}/{eid}"
-    const val SETTLE = "settle/{type}/{id}?from={from}&to={to}&amount={amount}"
+    const val SETTLE = "settle/{type}/{id}?from={from}&to={to}&amount={amount}&edit={edit}"
     const val GROUP_EDIT = "groupEdit?id={id}"
     const val BUYOUT = "buyout/{groupId}"
     const val EXCUSE = "excuse"
@@ -40,8 +40,8 @@ class Nav(val controller: NavHostController) {
         if (ref is LedgerRef.Personal) go("addPersonal" + (editId?.let { "?edit=$it" } ?: ""))
         else go("add/${ref.routeType}/${ref.routeId}" + (editId?.let { "?edit=$it" } ?: ""))
     fun expense(ref: LedgerRef, id: String) = go("expense/${ref.routeType}/${ref.routeId}/$id")
-    fun settle(ref: LedgerRef, from: String? = null, to: String? = null, amount: Long? = null) =
-        go("settle/${ref.routeType}/${ref.routeId}?from=${from ?: ""}&to=${to ?: ""}&amount=${amount ?: 0}")
+    fun settle(ref: LedgerRef, from: String? = null, to: String? = null, amount: Long? = null, editId: String? = null) =
+        go("settle/${ref.routeType}/${ref.routeId}?from=${from ?: ""}&to=${to ?: ""}&amount=${amount ?: 0}&edit=${editId ?: ""}")
     fun groupEdit(id: String? = null) = go("groupEdit" + (id?.let { "?id=$it" } ?: ""))
     fun buyout(groupId: String) = go("buyout/$groupId")
     fun excuse() = go(Routes.EXCUSE)

@@ -82,13 +82,13 @@ private fun Expense.baseMap() = mapOf<String, Any>(
 
 fun DocumentSnapshot.toSettlement() = Settlement(
     id, str("from"), str("to"), long("amount"), str("method"), str("status"), str("note"),
-    strList("attachments"), long("createdAt"), str("createdBy"),
+    strList("attachments"), long("createdAt"), str("createdBy"), str("updatedBy"), long("updatedAt"),
 )
 
 fun Settlement.toMap() = mapOf(
     "from" to from, "to" to to, "amount" to amount, "method" to method, "status" to status,
     "note" to note, "attachments" to attachments, "createdAt" to createdAt, "createdBy" to createdBy,
-)
+) + (if (updatedBy.isNotEmpty()) mapOf("updatedBy" to updatedBy, "updatedAt" to updatedAt) else emptyMap())
 
 fun DocumentSnapshot.toDutyType() = DutyType(
     id = id,

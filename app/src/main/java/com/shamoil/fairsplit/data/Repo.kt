@@ -354,6 +354,16 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         return id
     }
 
+    /** Saves an edited payment, moving the running totals by the difference from the stored version. */
+    suspend fun updateSettlement(ref: LedgerRef, s: Settlement) {
+        val path = "${ref.settlementsPath}/${s.id}"
+        val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } }
+        val batch = db.batch()
+        batch.set(db.document(path), s.toMap())
+        batch.bumpTotals(ref, Balances.delta(Balances.impact(s), Balances.impact(old)))
+        batch.commit().done()
+    }
+
     suspend fun deleteSettlement(ref: LedgerRef, id: String) {
         val path = "${ref.settlementsPath}/$id"
         val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } }

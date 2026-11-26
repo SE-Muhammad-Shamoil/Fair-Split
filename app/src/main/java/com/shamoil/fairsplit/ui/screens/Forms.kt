@@ -43,6 +43,7 @@ import com.shamoil.fairsplit.ui.components.AppCard
 import com.shamoil.fairsplit.ui.components.AmountField
 import com.shamoil.fairsplit.ui.components.SoftField
 import com.shamoil.fairsplit.ui.components.AttachmentPicker
+import com.shamoil.fairsplit.ui.components.AttachmentList
 import com.shamoil.fairsplit.ui.components.Caption
 import com.shamoil.fairsplit.ui.components.ChoiceChips
 import com.shamoil.fairsplit.ui.components.ErrorText
@@ -60,7 +61,9 @@ import com.shamoil.fairsplit.ui.theme.Space
 private val METHODS = listOf("Cash", "Bank transfer", "JazzCash", "Easypaisa")
 
 @Composable
-fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?, amount0: Long, nav: Nav, snackbar: SnackbarHostState) {
+fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?, amount0: Long, nav: Nav, snackbar: SnackbarHostState, editId: String? = null) {
+    val ledger by vm.ledger(ref).collectAsState()
+    val existing = editId?.let { id -> ledger.settlements.firstOrNull { it.id == id } }
     val uid by vm.uid.collectAsState()
     val flat by vm.flat.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -80,6 +83,14 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
     var amount by rememberSaveable { mutableStateOf(if (amount0 > 0) Money.toInput(amount0) else "") }
     var method by rememberSaveable { mutableStateOf(METHODS[0]) }
     var note by rememberSaveable { mutableStateOf("") }
+    // Editing: fill the form from the saved payment once it's loaded.
+    var loaded by rememberSaveable { mutableStateOf(editId == null) }
+    LaunchedEffect(existing) {
+        if (!loaded && existing != null) {
+            from = existing.from; to = existing.to; amount = Money.toInput(existing.amount)
+            method = existing.method.takeIf { it in METHODS } ?: METHODS[0]; note = existing.note; loaded = true
+        }
+    }
     val drafts = remember { mutableStateListOf<Draft>() }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -91,10 +102,14 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
             else -> null
         }
         if (error != null) return
-        vm.addSettlement(ref, from, to, a!!, method, note.trim(), drafts.toList(), people) { nav.back() }
+        if (existing != null) vm.editSettlement(ref, existing, from, to, a!!, method, note.trim(), drafts.toList(), people) { nav.back() }
+        else vm.addSettlement(ref, from, to, a!!, method, note.trim(), drafts.toList(), people) { nav.back() }
     }
 
-    ScreenScaffold("Record a payment", onBack = nav::back, snackbar = snackbar, action = FormAction("Save payment", error, onClick = ::save)) { padding ->
+    ScreenScaffold(
+        if (editId != null) "Edit payment" else "Record a payment", onBack = nav::back, snackbar = snackbar,
+        action = FormAction(if (editId != null) "Save changes" else "Save payment", error, onClick = ::save),
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             SectionLabel("Who paid")
             ChoiceChips(people, from, { vm.name(it) }, { from = it })
@@ -106,7 +121,12 @@ fun SettleScreen(vm: AppViewModel, ref: LedgerRef, from0: String?, to0: String?,
             SoftField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
             SectionLabel("Screenshot or voice note")
             AttachmentPicker(vm, drafts)
-            Caption("It counts straight away. ${if (me == from || me == to) "The other person is" else "${vm.name(from)} and ${vm.name(to)} are"} notified, and anyone in this ledger can remove it if it's wrong.")
+            if (existing != null) {
+                AttachmentList(vm, existing.attachments)
+                Caption("Balances update straight away. It shows as edited, and ${if (me == from || me == to) "the other person is" else "${vm.name(from)} and ${vm.name(to)} are"} notified.")
+            } else {
+                Caption("It counts straight away. ${if (me == from || me == to) "The other person is" else "${vm.name(from)} and ${vm.name(to)} are"} notified, and anyone in this ledger can edit or remove it if it's wrong.")
+            }
         }
     }
 }

@@ -72,6 +72,15 @@ test("payments recorded by anyone tell payer and receiver, not the recorder", ()
   assert.equal(paymentPushes({ ...s, createdAt: 0 }, "p", ctx("c")), "not new");
 });
 
+test("an edited payment notifies both people, stamped with the editor", () => {
+  const s = { from: "b", to: "a", amount: 70000, status: "CONFIRMED", createdAt: 0, createdBy: "b", updatedBy: "c", updatedAt: NOW };
+  const p = paymentPushes(s, "p", ctx("c"));
+  assert.ok(Array.isArray(p));
+  assert.equal(p.find((x) => x.uid === "a")!.body, "Bilal paid you Rs 700 (edited by Sara)");
+  assert.equal(paymentPushes(s, "p", ctx("b")), "not yours");
+  assert.equal(paymentPushes({ ...s, updatedAt: 0 }, "p", ctx("c")), "not new");
+});
+
 test("removals go through the activity line, to the people it names", () => {
   const a = { uid: "a", at: NOW, text: "deleted Groceries (Rs 900)", people: ["a", "b", "zz"] };
   const p = activityPushes(a, "Flat 4", "p", ctx("a"));

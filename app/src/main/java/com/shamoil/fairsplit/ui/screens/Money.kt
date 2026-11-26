@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import androidx.compose.material.icons.filled.DeleteOutline
 import com.shamoil.fairsplit.ui.components.edge
 import com.shamoil.fairsplit.ui.components.categoryColors
 import androidx.compose.ui.text.style.TextOverflow
@@ -582,12 +583,20 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 items(data.settlements, key = { "c" + it.id }) { p ->
                     Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${vm.name(p.from)} paid ${vm.name(p.to)}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${vm.name(p.from)} paid ${vm.name(p.to)}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (p.edited) {
+                                    Spacer(Modifier.width(Space.xs))
+                                    Pill("Edited", MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             val by = if (p.createdBy.isNotEmpty() && p.createdBy != p.from) " · recorded by ${vm.name(p.createdBy)}" else ""
-                            Caption("${p.method} · ${fmtDay(p.createdAt)}$by" + if (p.note.isNotBlank()) " · ${p.note}" else "")
+                            val editedBy = if (p.edited) " · edited by ${vm.name(p.updatedBy)} ${fmtDay(p.updatedAt)}" else ""
+                            Caption("${p.method} · ${fmtDay(p.createdAt)}$by$editedBy" + if (p.note.isNotBlank()) " · ${p.note}" else "")
                         }
                         MoneyText(p.amount)
-                        TextButton(onClick = { removingPayment = p }) { FitText("Remove") }
+                        IconButton(onClick = { nav.settle(ref, editId = p.id) }) { Icon(Icons.Filled.Edit, "Edit payment") }
+                        IconButton(onClick = { removingPayment = p }) { Icon(Icons.Filled.DeleteOutline, "Remove payment") }
                     }
                 }
             }

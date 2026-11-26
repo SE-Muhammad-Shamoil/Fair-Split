@@ -754,6 +754,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves changes to a payment. Anyone in the ledger can; it's stamped "edited by" them and the people in it are told. */
+    fun editSettlement(ref: LedgerRef, old: Settlement, from: String, to: String, amount: Long, method: String, note: String, drafts: List<Draft>, audience: List<String>, onDone: () -> Unit) {
+        val s = ready() ?: return
+        launchAction("Payment updated") {
+            val ids = publishDrafts(s, drafts, audience)
+            val updated = old.copy(
+                from = from, to = to, amount = amount, method = method, note = note,
+                attachments = old.attachments + ids, status = SettlementStatus.CONFIRMED,
+                updatedBy = s.uid, updatedAt = System.currentTimeMillis(),
+            )
+            repo.updateSettlement(ref, updated)
+            if (ref.isShared) {
+                repo.log(s.flat.id, s.uid, "edited the payment from ${member(from)?.name ?: "someone"} to ${member(to)?.name ?: "someone"} (${Money.format(amount)})")
+                pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/${old.id}")
+            }
+            onDone()
+        }
+    }
+
     fun deleteSettlement(ref: LedgerRef, p: Settlement) {
         val s = ready() ?: return
         launchAction("Payment removed") {

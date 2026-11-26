@@ -242,8 +242,10 @@ service cloud.firestore {
           // (Phones on 0.2.8 or older send no createdBy and may send PENDING; both still count.)
           allow create: if isMember(f) && inGroup(f, g) && validSettlement(request.resource.data)
             && request.resource.data.get('createdBy', me()) == me();
-          allow update: if isMember(f) && inGroup(f, g) && onlyChanges(['status'])
-            && request.resource.data.status == 'CONFIRMED';
+          // Anyone in the group can edit a payment; the edit is stamped with the editor (shown as "Edited").
+          allow update: if isMember(f) && inGroup(f, g) && validSettlement(request.resource.data)
+            && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+            && editedBy(request.resource.data);
           allow delete: if isMember(f) && inGroup(f, g);
         }
       }
@@ -271,7 +273,10 @@ service cloud.firestore {
           allow create: if isMember(f) && me() in p.split('_') && validSettlement(request.resource.data)
             && request.resource.data.get('createdBy', me()) == me()
             && [request.resource.data.from, request.resource.data.to].hasAll(p.split('_'));
-          allow update: if isMember(f) && me() in p.split('_') && onlyChanges(['status']) && request.resource.data.status == 'CONFIRMED';
+          allow update: if isMember(f) && me() in p.split('_') && validSettlement(request.resource.data)
+            && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+            && editedBy(request.resource.data)
+            && [request.resource.data.from, request.resource.data.to].hasAll(p.split('_'));
           allow delete: if isMember(f) && me() in p.split('_');
         }
       }
