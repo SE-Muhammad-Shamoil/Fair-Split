@@ -49,6 +49,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
@@ -486,11 +489,13 @@ fun SoftField(
     minLines: Int = 1,
     textStyle: androidx.compose.ui.text.TextStyle = LocalTextStyle.current,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    readOnly: Boolean = false,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
 ) {
     TextField(
         value, onValueChange, modifier = modifier,
         label = label, placeholder = placeholder, suffix = suffix, prefix = prefix, singleLine = singleLine, minLines = minLines,
-        textStyle = textStyle, keyboardOptions = keyboardOptions,
+        textStyle = textStyle, keyboardOptions = keyboardOptions, readOnly = readOnly, interactionSource = interactionSource,
         shape = MaterialTheme.shapes.small,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = container,
@@ -607,8 +612,10 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 112.dp) {
 
 
 /**
- * Amount entry with a built-in calculator: type 250+130*2 and see "= Rs 510" live.
- * The operator row adds keys the number keyboard doesn't have.
+ * Amount entry with a built-in calculator. Tapping the field opens FairSplit's own number
+ * keyboard from the bottom of the screen (Android doesn't let apps add keys to the phone's
+ * keyboard), with + − × ÷ and brackets beside the digits and the live result on top:
+ * type 250+130×2 and see "= Rs 510". Done turns a sum into its result.
  */
 @Composable
 fun AmountField(
@@ -618,41 +625,125 @@ fun AmountField(
     label: String? = null,
     big: Boolean = false,
 ) {
-    val allowed = "0123456789.,+-*/()×÷−"
+    var open by remember { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val taps = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    LaunchedEffect(taps) {
+        taps.interactions.collect { if (it is androidx.compose.foundation.interaction.PressInteraction.Release) {
+            keyboard?.hide(); focus.clearFocus(); open = true
+        } }
+    }
     Column(modifier) {
         SoftField(
-            value, { onValueChange(it.filter { c -> c in allowed }.take(com.shamoil.fairsplit.domain.Calc.MAX_LENGTH)) },
+            value, {},
+            readOnly = true,
+            interactionSource = taps,
             label = label?.let { { Text(it) } },
             placeholder = if (big) { { Text("0", style = MaterialTheme.typography.displayMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } } else null,
             singleLine = true,
             container = if (big) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             textStyle = if (big) MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center) else LocalTextStyle.current,
             modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
         )
-        Row(
-            Modifier.fillMaxWidth().padding(top = Space.xs),
-            horizontalArrangement = if (big) Arrangement.Center else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            listOf("+", "−", "×", "÷", "(", ")").forEach { k ->
-                Box(
-                    Modifier.padding(end = Space.xs).size(36.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { onValueChange((value + k).take(com.shamoil.fairsplit.domain.Calc.MAX_LENGTH)) },
-                    contentAlignment = Alignment.Center,
-                ) { Text(k, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
-            }
-        }
-        if (com.shamoil.fairsplit.domain.Calc.isExpression(value)) {
-            val result = com.shamoil.fairsplit.domain.Calc.toPaisa(value)
+        if (!open && com.shamoil.fairsplit.domain.Calc.isExpression(value)) CalcResult(value, big)
+    }
+    if (open) CalcKeyboard(value, onValueChange, label ?: "Amount") { open = false }
+}
+
+@Composable
+private fun CalcResult(value: String, centered: Boolean) {
+    val result = com.shamoil.fairsplit.domain.Calc.toPaisa(value)
+    Text(
+        if (result != null) "= ${Money.format(result)}" else "Finish the sum",
+        style = MaterialTheme.typography.titleSmall,
+        color = if (result != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+        modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+    )
+}
+
+/** The number keyboard: digits, operators and brackets, opened from the bottom like a keyboard. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CalcKeyboard(value: String, onValueChange: (String) -> Unit, title: String, onClose: () -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val calc = com.shamoil.fairsplit.domain.Calc
+    // Plain lambdas, not local functions: Android lint crashes on references to local functions.
+    val type: (String) -> Unit = { k ->
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        onValueChange(
+            when (k) {
+                "⌫" -> value.dropLast(1)
+                "C" -> ""
+                else -> value + k
+            }.take(calc.MAX_LENGTH)
+        )
+    }
+    val done: () -> Unit = {
+        // A finished sum becomes its result, so the field shows the plain amount.
+        if (calc.isExpression(value)) calc.toPaisa(value)?.let { onValueChange(Money.toInput(it)) }
+        onClose()
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = done,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = 0.12f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.md)) {
+            Caption(title)
             Text(
-                if (result != null) "= ${Money.format(result)}" else "Finish the sum",
-                style = MaterialTheme.typography.titleSmall,
-                color = if (result != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = if (big) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+                value.ifEmpty { "0" },
+                style = MaterialTheme.typography.headlineMedium,
+                color = if (value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth(),
             )
+            Box(Modifier.fillMaxWidth().height(24.dp)) {
+                if (calc.isExpression(value)) CalcResult(value, centered = false)
+            }
+            VSpace(Space.sm)
+            val rows = listOf(
+                listOf("7", "8", "9", "÷"),
+                listOf("4", "5", "6", "×"),
+                listOf("1", "2", "3", "−"),
+                listOf(".", "0", "⌫", "+"),
+            )
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    row.forEach { k -> CalcKey(k, Modifier.weight(1f), operator = k in "÷×−+", onClick = { type(k) }) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                CalcKey("(", Modifier.weight(1f), operator = true) { type("(") }
+                CalcKey(")", Modifier.weight(1f), operator = true) { type(")") }
+                CalcKey("C", Modifier.weight(1f), operator = true) { type("C") }
+                Box(
+                    Modifier.weight(1f).height(52.dp).clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.primary).clickable(onClick = done),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Done", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary) }
+            }
+            VSpace(Space.sm)
         }
+    }
+}
+
+@Composable
+private fun CalcKey(label: String, modifier: Modifier, operator: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier.height(52.dp).clip(MaterialTheme.shapes.small)
+            .background(if (operator) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(onClickLabel = when (label) { "⌫" -> "Delete"; "C" -> "Clear"; "÷" -> "Divide"; "×" -> "Multiply"; "−" -> "Minus"; "+" -> "Plus"; else -> null }, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (operator) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
