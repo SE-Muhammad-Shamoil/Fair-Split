@@ -24,8 +24,8 @@ android {
         applicationId = "com.shamoil.fairsplit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.2.11"
+        versionCode = 12
+        versionName = "0.2.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
