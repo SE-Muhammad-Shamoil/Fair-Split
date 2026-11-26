@@ -71,6 +71,17 @@ service cloud.firestore {
 
     // ---------- users and personal data ----------
 
+    // Running ledger totals (balances without loading the full history). Members can bump them in
+    // the same batch as an expense; the app re-checks them against the full history every week.
+    function longMap(m, n) { return m is map && m.size() <= n; }
+    function validTotals(d) {
+      return d.keys().hasOnly(['net', 'accounts', 'v', 'updatedAt'])
+        && (!('net' in d) || longMap(d.net, 60))
+        && (!('accounts' in d) || longMap(d.accounts, 100))
+        && (!('v' in d) || d.v is int)
+        && d.updatedAt is int;
+    }
+
     match /users/{uid} {
       allow read, delete: if signedIn() && me() == uid;
       allow create, update: if signedIn() && me() == uid
@@ -81,6 +92,10 @@ service cloud.firestore {
       match /personal/{id} {
         allow read, delete: if signedIn() && me() == uid;
         allow create, update: if signedIn() && me() == uid && validExpense(request.resource.data);
+      }
+      match /meta/{doc} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && doc == 'totals' && validTotals(request.resource.data);
       }
       match /budgets/{c} {
         allow read, delete: if signedIn() && me() == uid;
@@ -186,6 +201,11 @@ service cloud.firestore {
             && (resource.data.createdBy == me() || isAdmin(f));
           allow delete: if isMember(f) && inGroup(f, g) && (resource.data.createdBy == me() || isAdmin(f));
         }
+        match /meta/{doc} {
+          allow read: if isMember(f) && inGroup(f, g);
+          // Any home member: a paid duty cover can come from someone outside the group.
+          allow create, update: if isMember(f) && doc == 'totals' && validTotals(request.resource.data);
+        }
         match /settlements/{s} {
           allow read: if isMember(f) && inGroup(f, g);
           // Only someone in the payment can record it, and only the receiver can mark it CONFIRMED.
@@ -211,6 +231,10 @@ service cloud.firestore {
           allow update: if isMember(f) && me() in p.split('_') && validExpense(request.resource.data)
             && resource.data.createdBy == me() && request.resource.data.createdBy == me();
           allow delete: if isMember(f) && me() in p.split('_') && resource.data.createdBy == me();
+        }
+        match /meta/{doc} {
+          allow read: if isMember(f) && me() in p.split('_');
+          allow create, update: if isMember(f) && me() in p.split('_') && doc == 'totals' && validTotals(request.resource.data);
         }
         match /settlements/{id} {
           allow read: if isMember(f) && me() in p.split('_');

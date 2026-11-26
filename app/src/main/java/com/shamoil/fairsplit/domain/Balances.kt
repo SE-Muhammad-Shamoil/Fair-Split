@@ -74,6 +74,24 @@ object Balances {
         return out.sortedWith(compareByDescending<Transfer> { it.amount }.thenBy { it.from }.thenBy { it.to })
     }
 
+    /** How one expense moves everyone's net position: what they paid minus their share. */
+    fun impact(e: Expense?): Map<String, Long> {
+        if (e == null) return emptyMap()
+        val m = mutableMapOf<String, Long>()
+        e.payers.forEach { (u, a) -> m[u] = (m[u] ?: 0) + a }
+        e.shares.forEach { (u, a) -> m[u] = (m[u] ?: 0) - a }
+        return m
+    }
+
+    /** How one payment moves net positions. Only confirmed payments count. */
+    fun impact(s: Settlement?): Map<String, Long> =
+        if (s == null || s.status != SettlementStatus.CONFIRMED || s.from == s.to) emptyMap()
+        else mapOf(s.from to s.amount, s.to to -s.amount)
+
+    /** [after] minus [before], per key, without zero entries: the increments to apply to totals. */
+    fun delta(after: Map<String, Long>, before: Map<String, Long>): Map<String, Long> =
+        (after.keys + before.keys).associateWith { (after[it] ?: 0L) - (before[it] ?: 0L) }.filterValues { it != 0L }
+
     /** What [me] lent (+) or borrowed (−) on one expense. */
     fun myImpact(e: Expense, me: String): Long = (e.payers[me] ?: 0L) - (e.shares[me] ?: 0L)
 

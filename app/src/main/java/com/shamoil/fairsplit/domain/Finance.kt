@@ -78,6 +78,22 @@ object Finance {
             .divide(java.math.BigDecimal(100), 0, java.math.RoundingMode.DOWN).toLong()
 
     /** Opening balance plus income minus spending recorded against each account. */
+    /** How one entry moves its account: income adds, spending takes away. */
+    fun accountImpact(e: Expense?): Map<String, Long> =
+        if (e == null || e.account.isEmpty()) emptyMap()
+        else mapOf(e.account to if (e.entryType == EntryType.INCOME) e.amount else -e.amount)
+
+    /** Running movement per account over all [entries] (what the stored totals should equal). */
+    fun accountTotals(entries: List<Expense>): Map<String, Long> {
+        val m = mutableMapOf<String, Long>()
+        entries.forEach { e -> accountImpact(e).forEach { (k, v) -> m[k] = (m[k] ?: 0) + v } }
+        return m.filterValues { it != 0L }
+    }
+
+    /** Balances from stored running totals, so the full history doesn't have to be loaded. */
+    fun accountBalances(accounts: List<Account>, totals: Map<String, Long>): Map<String, Long> =
+        accounts.associate { it.name to it.opening + (totals[it.name] ?: 0L) }
+
     fun accountBalances(accounts: List<Account>, entries: List<Expense>): Map<String, Long> =
         accounts.associate { a ->
             val mine = entries.filter { it.account == a.name }

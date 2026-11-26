@@ -5,6 +5,10 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
+import com.shamoil.fairsplit.domain.Balances
+import com.shamoil.fairsplit.domain.Finance
 import com.shamoil.fairsplit.domain.CoverPayment
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -190,30 +194,134 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
         return key
     }
 
-    fun expenses(ref: LedgerRef) = queryFlow(col(ref.expensesPath)) { it.toExpense() }
-    fun settlements(ref: LedgerRef) = queryFlow(col(ref.settlementsPath)) { it.toSettlement() }
+    // ---------- ledgers (paged) ----------
+    //
+    // Lists only load entries from [since] onwards (newest first). Balances come from the running
+    // totals document, so they stay right without loading the whole history.
+
+    fun expensesSince(ref: LedgerRef, since: Long) = queryFlow(
+        if (since <= 0) col(ref.expensesPath)
+        else col(ref.expensesPath).whereGreaterThanOrEqualTo("date", since).orderBy("date", Query.Direction.DESCENDING)
+    ) { it.toExpense() }
+
+    fun settlementsSince(ref: LedgerRef, since: Long) = queryFlow(
+        if (since <= 0) col(ref.settlementsPath)
+        else col(ref.settlementsPath).whereGreaterThanOrEqualTo("createdAt", since)
+    ) { it.toSettlement() }
+
+    fun totals(ref: LedgerRef): Flow<Totals?> = docFlow(totalsPath(ref)) { it.toTotals() }
+
+    /** Whether anything is older than [since]. Costs at most two reads. Assumes yes if offline. */
+    suspend fun hasOlder(ref: LedgerRef, since: Long): Boolean {
+        if (since <= 0) return false
+        return try {
+            val e = col(ref.expensesPath).whereLessThan("date", since).limit(1).get().await()
+            if (!e.isEmpty) true
+            else ref !is LedgerRef.Personal &&
+                !col(ref.settlementsPath).whereLessThan("createdAt", since).limit(1).get().await().isEmpty
+        } catch (e: Exception) { true }
+    }
+
+    /** The full history, read once (for rebuilding totals and CSV export). */
+    suspend fun allEntries(ref: LedgerRef): Pair<List<Expense>, List<Settlement>> {
+        val e = col(ref.expensesPath).get().await().documents.mapNotNull { d -> safeMap(d) { it.toExpense() } }
+        val s = if (ref is LedgerRef.Personal) emptyList()
+            else col(ref.settlementsPath).get().await().documents.mapNotNull { d -> safeMap(d) { it.toSettlement() } }
+        return e to s
+    }
+
+    /**
+     * Recomputes totals from the full history and stores them if they differ (or were never built).
+     * Fixes any drift from concurrent edits or a tampered totals document. Returns true if fixed.
+     */
+    suspend fun rebuildTotals(ref: LedgerRef, current: Totals?): Boolean {
+        val (e, s) = allEntries(ref)
+        val net = Balances.net(e, s).filterValues { it != 0L }
+        val accounts = if (ref is LedgerRef.Personal) Finance.accountTotals(e) else emptyMap()
+        val fresh = Totals(net, accounts, Totals.VERSION)
+        val same = current != null && current.built &&
+            current.net.filterValues { it != 0L } == net && current.accounts.filterValues { it != 0L } == accounts
+        if (same) return false
+        db.document(totalsPath(ref)).set(
+            mapOf("net" to net, "accounts" to accounts, "v" to Totals.VERSION, "updatedAt" to now())
+        ).done()
+        return true
+    }
+
+    private fun totalsPath(ref: LedgerRef) = "${ref.basePath}/meta/totals"
+
+    /** Adds increments to the totals document in the same batch as the change that caused them. */
+    private fun WriteBatch.bumpTotals(ref: LedgerRef, net: Map<String, Long>, accounts: Map<String, Long> = emptyMap()) {
+        val n = net.filterValues { it != 0L }
+        val a = accounts.filterValues { it != 0L }
+        if (n.isEmpty() && a.isEmpty()) return
+        val data = mutableMapOf<String, Any>("updatedAt" to now())
+        if (n.isNotEmpty()) data["net"] = n.mapValues { FieldValue.increment(it.value) }
+        if (a.isNotEmpty()) data["accounts"] = a.mapValues { FieldValue.increment(it.value) }
+        set(db.document(totalsPath(ref)), data, SetOptions.merge())
+    }
+
+    /** The stored version of a document, from the offline cache first (works offline). */
+    private suspend fun stored(path: String): DocumentSnapshot? {
+        val d = db.document(path)
+        return try { d.get(Source.CACHE).await().takeIf { it.exists() } } catch (e: Exception) { null }
+            ?: withTimeoutOrNull(3_000) { try { d.get().await().takeIf { it.exists() } } catch (e: Exception) { null } }
+    }
 
     fun newExpenseId(ref: LedgerRef): String = col(ref.expensesPath).document().id
     fun newId(): String = col("ids").document().id
 
     suspend fun saveExpense(ref: LedgerRef, e: Expense) {
-        col(ref.expensesPath).document(e.id).set(e.toMap()).done()
+        val path = "${ref.expensesPath}/${e.id}"
+        val old = stored(path)?.let { d -> safeMap(d) { it.toExpense() } }
+        val batch = db.batch()
+        batch.set(db.document(path), e.toMap())
+        batch.bumpTotals(
+            ref,
+            Balances.delta(Balances.impact(e), Balances.impact(old)),
+            if (ref is LedgerRef.Personal) Balances.delta(Finance.accountImpact(e), Finance.accountImpact(old)) else emptyMap(),
+        )
+        batch.commit().done()
     }
 
     suspend fun deleteExpense(ref: LedgerRef, id: String) {
-        col(ref.expensesPath).document(id).delete().done()
+        val path = "${ref.expensesPath}/$id"
+        val old = stored(path)?.let { d -> safeMap(d) { it.toExpense() } }
+        val batch = db.batch()
+        batch.delete(db.document(path))
+        batch.bumpTotals(
+            ref,
+            Balances.delta(emptyMap(), Balances.impact(old)),
+            if (ref is LedgerRef.Personal) Balances.delta(emptyMap(), Finance.accountImpact(old)) else emptyMap(),
+        )
+        batch.commit().done()
     }
 
     suspend fun addSettlement(ref: LedgerRef, s: Settlement) {
-        col(ref.settlementsPath).document(s.id.ifEmpty { col(ref.settlementsPath).document().id }).set(s.toMap()).done()
+        val id = s.id.ifEmpty { col(ref.settlementsPath).document().id }
+        val batch = db.batch()
+        batch.set(col(ref.settlementsPath).document(id), s.toMap())
+        batch.bumpTotals(ref, Balances.impact(s))
+        batch.commit().done()
     }
 
     suspend fun confirmSettlement(ref: LedgerRef, id: String) {
-        col(ref.settlementsPath).document(id).update("status", SettlementStatus.CONFIRMED).done()
+        val path = "${ref.settlementsPath}/$id"
+        val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } } ?: return
+        if (old.status == SettlementStatus.CONFIRMED) return
+        val batch = db.batch()
+        batch.update(db.document(path), "status", SettlementStatus.CONFIRMED)
+        batch.bumpTotals(ref, Balances.impact(old.copy(status = SettlementStatus.CONFIRMED)))
+        batch.commit().done()
     }
 
     suspend fun deleteSettlement(ref: LedgerRef, id: String) {
-        col(ref.settlementsPath).document(id).delete().done()
+        val path = "${ref.settlementsPath}/$id"
+        val old = stored(path)?.let { d -> safeMap(d) { it.toSettlement() } }
+        val batch = db.batch()
+        batch.delete(db.document(path))
+        batch.bumpTotals(ref, Balances.delta(emptyMap(), Balances.impact(old)))
+        batch.commit().done()
     }
 
     // ---------- duties ----------
@@ -272,6 +380,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
                 createdBy = uid, createdAt = now(), kind = ExpenseKind.DUTY_COVER, advanceId = adv.id,
             )
             batch.set(eRef, e.toMap())
+            batch.bumpTotals(ref, Balances.impact(e))
         }
         batch.commit().done()
         log(flatId, uid, "marked ${type.name} done")
@@ -428,7 +537,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
 
     /** Deletes everything stored under users/{uid}: personal ledger, budgets, goals, accounts. */
     suspend fun deletePersonalData(uid: String) {
-        for (sub in listOf("personal", "budgets", "goals", "accounts", "categories")) {
+        for (sub in listOf("personal", "budgets", "goals", "accounts", "categories", "meta")) {
             val docs = try { col("users/$uid/$sub").get().await().documents } catch (e: Exception) { emptyList() }
             docs.chunked(400).forEach { chunk ->
                 val b = db.batch(); chunk.forEach { b.delete(it.reference) }; b.commit().done()

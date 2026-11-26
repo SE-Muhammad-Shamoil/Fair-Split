@@ -131,6 +131,7 @@ fun PersonalScreen(vm: AppViewModel, nav: Nav, snackbar: SnackbarHostState) {
     val me = uid ?: return
     var tab by rememberSaveable { mutableStateOf(PersonalTab.OVERVIEW) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(offset) { vm.ensureHistory(monthRange(offset).first) }
     val context = LocalContext.current
 
     ScreenScaffold(
@@ -186,7 +187,9 @@ private fun Overview(vm: AppViewModel, nav: Nav, offset: Int) {
     val byCat = Finance.spentByCategory(personal.expenses, from, until)
     val sharedShare = (groupLedgers.values + pairLedgers.values).flatMap { it.expenses }
         .filter { it.date in from until until && it.kind != com.shamoil.fairsplit.data.ExpenseKind.DUTY_COVER }.sumOf { it.shares[me] ?: 0L }
-    val balances = Finance.accountBalances(accounts, personal.expenses)
+    // Running totals cover the whole history; fall back to loaded entries until they're built.
+    val balances = personal.totals?.takeIf { it.built }?.let { Finance.accountBalances(accounts, it.accounts) }
+        ?: Finance.accountBalances(accounts, personal.expenses)
     val status = LocalStatus.current
     var addingAccount by remember { mutableStateOf<Account?>(null) }
 

@@ -99,6 +99,20 @@ sealed class LedgerRef {
     val settlementsPath: String get() = "$basePath/settlements"
 }
 
+/**
+ * Running totals for one ledger, kept in `{ledger}/meta/totals` and bumped in the same batch as
+ * every expense or payment change. Balances come from here, so screens only need to load recent
+ * history. [v] marks totals that were built from the full history at least once.
+ */
+data class Totals(
+    val net: Map<String, Long> = emptyMap(),
+    val accounts: Map<String, Long> = emptyMap(),
+    val v: Int = 0,
+) {
+    val built: Boolean get() = v >= VERSION
+    companion object { const val VERSION = 1 }
+}
+
 object ExpenseKind {
     const val EXPENSE = "EXPENSE"
     const val DUTY_COVER = "DUTY_COVER"

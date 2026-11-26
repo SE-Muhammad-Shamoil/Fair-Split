@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +76,8 @@ fun InsightsScreen(vm: AppViewModel, padding: PaddingValues) {
     fun dutyTotal(pick: (com.shamoil.fairsplit.domain.DutyStats) -> Map<String, Int>, uid: String) = boards.sumOf { pick(it.stats)[uid] ?: 0 }
     val me = uid ?: return
     var offset by rememberSaveable { mutableIntStateOf(0) }
+    // The chart shows six months ending at [offset]; make sure they're loaded.
+    LaunchedEffect(offset) { vm.ensureHistory(monthBounds(offset - 5).first) }
 
     val groupExp: List<Expense> = groupLedgers.values.flatMap { it.expenses }
     // Duty covers are paid from someone else's advance, so they aren't anyone's own spending.

@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.shamoil.fairsplit.data.Expense
 import com.shamoil.fairsplit.data.PairLedger
@@ -349,7 +350,10 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     }
     val net = data.net
     val simplify = group?.simplifyDebts ?: true
-    val debts = if (simplify) Balances.simplify(net) else Balances.pairwise(data.expenses, data.settlements)
+    // Exact pairwise debts need every entry, so that view loads the full history first.
+    LaunchedEffect(simplify, ref) { if (!simplify) vm.loadAll(ref) }
+    val showPairwise = !simplify && data.complete
+    val debts = if (showPairwise) Balances.pairwise(data.expenses, data.settlements) else Balances.simplify(net)
     val mine = debts.filter { it.from == me || it.to == me }
     val others = debts.filter { it.from != me && it.to != me }
     val (kindBg, kindFg) = kind.colors()
@@ -418,7 +422,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                     } else {
                         AppCard {
                             Row2({ Text("Balances", style = MaterialTheme.typography.titleSmall) }, {
-                                Caption(if (simplify) "simplified" else "every debt")
+                                Caption(if (simplify) "simplified" else if (showPairwise) "every debt" else "loading every debt…")
                             })
                             mine.forEach { t ->
                                 val owesMe = t.to == me
@@ -499,6 +503,12 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 }
                 itemsIndexed(list, key = { _, e -> "e" + e.id }) { i, e ->
                     ExpenseRow(vm, e, ref, me, Modifier.appear(i + 1).animateItem()) { nav.expense(ref, e.id) }
+                }
+            }
+            if (data.since > 0L && data.hasOlder) item(key = "older") {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Caption("Showing since ${monthHeader.format(java.util.Date(data.since))}")
+                    TextButton(onClick = { vm.loadOlder(ref) }) { Text("Load older") }
                 }
             }
 

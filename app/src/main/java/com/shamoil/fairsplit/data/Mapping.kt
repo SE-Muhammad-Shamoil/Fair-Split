@@ -131,3 +131,5 @@ fun DocumentSnapshot.toBudget() = Budget(id, long("limit"))
 fun DocumentSnapshot.toGoal() = Goal(id, str("name"), str("icon").ifEmpty { "star" }, long("target"), long("saved"), long("createdAt"))
 
 fun DocumentSnapshot.toAccount() = Account(id, str("name"), str("icon").ifEmpty { "cash" }, long("opening"), long("createdAt"))
+
+fun DocumentSnapshot.toTotals() = Totals(net = longMap("net"), accounts = longMap("accounts"), v = int("v"))

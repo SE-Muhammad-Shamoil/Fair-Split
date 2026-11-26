@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.shamoil.fairsplit.FairSplitApp
 import com.shamoil.fairsplit.data.Activity
+import com.shamoil.fairsplit.data.Totals
 import com.shamoil.fairsplit.data.Advance
 import com.shamoil.fairsplit.data.Away
 import com.shamoil.fairsplit.data.Excuse
@@ -64,8 +65,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class LedgerData(val expenses: List<Expense> = emptyList(), val settlements: List<Settlement> = emptyList()) {
-    val net: Map<String, Long> get() = Balances.net(expenses, settlements)
+/**
+ * One ledger as screens see it: entries from [since] onwards (0 = everything), plus running
+ * [totals]. Balances come from the totals once they're built, so they cover the whole history even
+ * though only recent entries are loaded.
+ */
+data class LedgerData(
+    val expenses: List<Expense> = emptyList(),
+    val settlements: List<Settlement> = emptyList(),
+    val totals: Totals? = null,
+    val since: Long = 0L,
+    val hasOlder: Boolean = false,
+    val loading: Boolean = false,
+) {
+    val net: Map<String, Long> get() = if (totals?.built == true) totals.net else Balances.net(expenses, settlements)
+    /** True when every entry is loaded (needed for exact pairwise debts). */
+    val complete: Boolean get() = since <= 0L || !hasOlder
 }
 
 data class DutyBoard(val type: DutyType, val stats: DutyStats, val nextUp: List<String>, val lastAt: Long)
@@ -91,6 +106,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages
 
     private fun <T> Flow<T>.state(initial: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    companion object {
+        /** Months of history each ledger loads at first, and per "Load older". */
+        const val HISTORY_MONTHS = 6
+        const val TOTALS_CHECK_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Start of the month [months] before the month containing [from]. */
+        fun monthsBack(months: Int, from: Long = System.currentTimeMillis()): Long =
+            java.util.Calendar.getInstance().apply {
+                timeInMillis = from
+                set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                add(java.util.Calendar.MONTH, -months)
+            }.timeInMillis
+    }
 
     // ---------- session ----------
 
@@ -296,10 +326,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (f == null || u == null) emptyList() else gs.filter { u in it.members(f) }.sortedBy { it.createdAt }
     }.state(emptyList())
 
-    private fun ledgerFlow(ref: LedgerRef): Flow<LedgerData> =
-        combine(repo.expenses(ref), repo.settlements(ref)) { e, s ->
-            LedgerData(e.sortedByDescending { it.date }, s.sortedByDescending { it.createdAt })
+    // ---------- ledgers (paged) ----------
+
+    /** How far back each ledger loads, keyed by ledger path. Starts at [HISTORY_MONTHS] months. */
+    private val windows = mutableMapOf<String, MutableStateFlow<Long>>()
+    private fun window(ref: LedgerRef) = windows.getOrPut(ref.basePath) { MutableStateFlow(monthsBack(HISTORY_MONTHS - 1)) }
+
+    private fun ledgerFlow(ref: LedgerRef): Flow<LedgerData> = window(ref).flatMapLatest { since ->
+        val older = kotlinx.coroutines.flow.flow { emit(false); emit(repo.hasOlder(ref, since)) }
+        combine(repo.expensesSince(ref, since), repo.settlementsSince(ref, since), repo.totals(ref), older) { e, s, t, o ->
+            checkTotals(ref, t)
+            LedgerData(e.sortedByDescending { it.date }, s.sortedByDescending { it.createdAt }, t, since, o)
         }
+    }
 
     private val ledgerCache = mutableMapOf<String, StateFlow<LedgerData>>()
 
@@ -309,8 +348,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun ledger(ref: LedgerRef): StateFlow<LedgerData> =
         ledgerCache.getOrPut(ref.basePath) {
-            ledgerFlow(ref).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LedgerData())
+            ledgerFlow(ref).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LedgerData(since = window(ref).value, loading = true))
         }
+
+    /** Loads [HISTORY_MONTHS] more months of this ledger. */
+    fun loadOlder(ref: LedgerRef) {
+        val w = window(ref)
+        if (w.value <= 0L) return
+        w.value = monthsBack(HISTORY_MONTHS, from = w.value)
+    }
+
+    /** Loads the whole history of this ledger (for exact pairwise debts). */
+    fun loadAll(ref: LedgerRef) { window(ref).value = 0L }
+
+    /** Makes sure every open ledger reaches back to [since] (for month-by-month screens). */
+    fun ensureHistory(since: Long) {
+        windows.values.forEach { if (it.value > since) it.value = since }
+    }
+
+    private val totalsChecked = mutableSetOf<String>()
+
+    /**
+     * Builds totals the first time a ledger is seen, and re-checks them against the full history
+     * once a week per phone. That costs one full read a week instead of one every time the app opens,
+     * and repairs any drift (two people editing the same expense offline, or a tampered document).
+     */
+    private fun checkTotals(ref: LedgerRef, t: Totals?) {
+        val key = ref.basePath
+        val stamp = "totals_checked_$key"
+        val due = t?.built != true || System.currentTimeMillis() - prefs.getLong(stamp, 0L) > TOTALS_CHECK_MS
+        if (!due || !totalsChecked.add(key)) return
+        viewModelScope.launch {
+            try {
+                repo.rebuildTotals(ref, t)
+                prefs.edit().putLong(stamp, System.currentTimeMillis()).apply()
+            } catch (e: Exception) {
+                totalsChecked.remove(key) // offline or denied: try again next time it's opened
+            }
+        }
+    }
 
     val groupLedgers: StateFlow<Map<String, LedgerData>> = combine(myGroups.map { l -> l.filter { !it.archived } }, flatId) { g, f -> g to f }
         .flatMapLatest { (gs, f) ->
@@ -420,10 +496,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Writes personal entries to a CSV file and opens the share sheet. Cells are formula-safe. */
     fun exportPersonalCsv(context: Context) {
-        val rows = personal.value.expenses.sortedBy { it.date }
-        if (rows.isEmpty()) { say("Nothing to export yet"); return }
+        val u = uid.value ?: return
         viewModelScope.launch {
             try {
+                val rows = repo.allEntries(LedgerRef.Personal(u)).first.sortedBy { it.date }
+                if (rows.isEmpty()) { say("Nothing to export yet"); return@launch }
                 val file = withContext(Dispatchers.IO) {
                     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
                     val f = File(dir, "fairsplit-personal.csv")
