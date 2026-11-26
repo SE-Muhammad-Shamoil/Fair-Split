@@ -145,8 +145,8 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
     val tab by vm.moneyTab.collectAsState()
     if (addingContact) {
         PersonNameDialog(
-            title = "Add a person",
-            body = "For someone who isn't on FairSplit or isn't in your home. Only you can see them and your ledger with them.",
+            title = "Add virtual person",
+            body = "A virtual person is someone who isn't on FairSplit or isn't in your home. Only you can see them and your ledger with them, and they're always marked as virtual.",
             onDismiss = { addingContact = false },
         ) { name ->
             addingContact = false
@@ -222,8 +222,8 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                                 MemberRow(m, subtitle = "You and ${m.name.substringBefore(' ')}") { BalanceColumn(bal) }
                             }
                         }
-                        // People who aren't on FairSplit: a private ledger only you keep.
-                        item { SectionLabel("Not on FairSplit") }
+                        // Virtual people (not on FairSplit): a private ledger only you keep.
+                        item { SectionLabel("Virtual people") }
                         itemsIndexed(contacts, key = { _, c -> "c" + c.id }) { i, c ->
                             val bal = pairLedgers[c.key]?.net?.get(me) ?: 0L
                             AppCard(Modifier.appear(others.size + i), onClick = { nav.ledger(LedgerRef.WithContact(me, c.id)) }) {
@@ -231,7 +231,7 @@ fun MoneyScreen(vm: AppViewModel, padding: PaddingValues, nav: Nav) {
                             }
                         }
                         item {
-                            FilledTonalButton(onClick = { addingContact = true }, modifier = Modifier.fillMaxWidth()) { IconText(Icons.Filled.PersonAdd, "Add a person") }
+                            FilledTonalButton(onClick = { addingContact = true }, modifier = Modifier.fillMaxWidth()) { IconText(Icons.Filled.PersonAdd, "Add virtual person") }
                         }
                     }
                     LedgerKind.MINE -> {
@@ -424,7 +424,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                 val actions = buildList {
                     add(FabAction("Add expense", Icons.AutoMirrored.Filled.ReceiptLong) { nav.addExpense(ref) })
                     add(FabAction("Record a payment", Icons.Filled.Payments) { nav.settle(ref) })
-                    if (ref is LedgerRef.Group) add(FabAction("Add a person", Icons.Filled.PersonAdd) { addingPerson = true })
+                    if (ref is LedgerRef.Group) add(FabAction("Add virtual person", Icons.Filled.PersonAdd) { addingPerson = true })
                 }
                 PlusMenu(actions)
             }
@@ -444,7 +444,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                             is LedgerRef.Group -> "Group ledger · ${plural(people.size, "person", "people")}"
                             is LedgerRef.Pair -> "1-on-1 ledger · only you two"
                             is LedgerRef.Personal -> "Private · only you"
-                            is LedgerRef.WithContact -> "1-on-1 · not on FairSplit · only you see this"
+                            is LedgerRef.WithContact -> "1-on-1 · virtual person · only you see this"
                         },
                     )
                     VSpace(Space.md)
@@ -490,7 +490,7 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
                                         SettleUpButton(t.amount, if (owesMe) status.positive else status.warning) { nav.settle(ref, t.from, t.to, t.amount) }
                                         if (owesMe) {
                                             Spacer(Modifier.width(Space.sm))
-                                            TextButton(onClick = { remind(context, vm.name(other), t.amount, title) }) { FitText("Remind") }
+                                            TextButton(onClick = { remind(context, vm.member(other)?.name ?: vm.name(other), t.amount, title) }) { FitText("Remind") }
                                         }
                                     }
                                 }
@@ -613,8 +613,8 @@ fun LedgerScreen(vm: AppViewModel, ref: LedgerRef, nav: Nav, snackbar: SnackbarH
     }
     if (addingPerson && ref is LedgerRef.Group) {
         PersonNameDialog(
-            title = "Add a person",
-            body = "For someone who isn't on FairSplit. Everyone in ${group?.name ?: "this group"} can split expenses with them.",
+            title = "Add virtual person",
+            body = "A virtual person is someone who isn't on FairSplit. Everyone in ${group?.name ?: "this group"} can split expenses with them, and they're always marked as virtual.",
             onDismiss = { addingPerson = false },
         ) { name -> vm.addGuest(ref.groupId, name); addingPerson = false }
     }
@@ -648,7 +648,7 @@ data class FabAction(val label: String, val icon: androidx.compose.ui.graphics.v
 
 /**
  * The ledger's + button. Tapping it reveals the actions above it (Add expense, Record a payment,
- * and Add a person in groups); tapping again, or picking one, closes it.
+ * and Add virtual person in groups); tapping again, or picking one, closes it.
  */
 @Composable
 fun PlusMenu(actions: List<FabAction>) {
@@ -678,7 +678,7 @@ fun PlusMenu(actions: List<FabAction>) {
     }
 }
 
-/** Asks for a name (adding a person who isn't on FairSplit). */
+/** Asks for a name (adding a virtual person, who isn't on FairSplit). */
 @Composable
 fun PersonNameDialog(title: String, body: String, initial: String = "", confirm: String = "Add", onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
@@ -707,7 +707,7 @@ private fun ContactDialog(vm: AppViewModel, c: com.shamoil.fairsplit.data.Contac
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${c.name}?") },
+            title = { Text("Delete ${c.name} (virtual)?") },
             text = {
                 Text(
                     (if (balance != 0L) "You're not settled: ${if (balance < 0) "they owe you" else "you owe them"} ${Money.format(kotlin.math.abs(balance))}. " else "") +
@@ -721,10 +721,10 @@ private fun ContactDialog(vm: AppViewModel, c: com.shamoil.fairsplit.data.Contac
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit ${c.name}") },
+        title = { Text("Edit ${c.name} (virtual)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Caption("Only you can see this person and their ledger.")
+                Caption("A virtual person: not on FairSplit. Only you can see them and their ledger.")
                 SoftField(name, { name = it.take(Limits.NAME + 5) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 error?.let { Caption(it, color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { confirmDelete = true }, contentPadding = PaddingValues(0.dp)) {

@@ -371,16 +371,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun member(id: String?): Member? {
         if (Contact.isKey(id)) {
             val c = contacts.value.firstOrNull { it.key == id } ?: return null
-            return Member(c.key, c.name, "", c.colorIndex, "CONTACT", c.createdAt)
+            return Member(c.key, c.name, "", c.colorIndex, "CONTACT", c.createdAt, virtual = true)
         }
         if (Guest.isKey(id)) {
             val gid = id!!.removePrefix(Guest.PREFIX)
             val name = groups.value.firstNotNullOfOrNull { it.guests[gid] } ?: return null
-            return Member(id, name, "", (gid.hashCode() and 0x7fffffff) % 6, "GUEST", 0)
+            return Member(id, name, "", (gid.hashCode() and 0x7fffffff) % 6, "GUEST", 0, virtual = true)
         }
         return members.value.firstOrNull { it.uid == id }
     }
-    fun name(id: String?): String = if (id == uid.value) "You" else member(id)?.name ?: "Someone"
+    /** How a person is named on screen. Virtual people always read "Zara (virtual)". */
+    fun name(id: String?): String = if (id == uid.value) "You" else member(id)?.displayName ?: "Someone"
 
     /** Groups this user belongs to. */
     val myGroups: StateFlow<List<ExpenseGroup>> = combine(groups, flat, uid) { gs, f, u ->
@@ -483,7 +484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (err != null) { say(err); return }
         val g = groups.value.firstOrNull { it.id == groupId } ?: return
         if (g.guests.size >= Guest.MAX) { say("A group can have up to ${Guest.MAX} people who aren't on FairSplit"); return }
-        launchAction("${Validate.clean(name)} added to ${g.name}") { onDone(repo.addGuest(s.flat.id, groupId, Validate.clean(name), s.uid)) }
+        launchAction("${Validate.clean(name)} added to ${g.name} as a virtual person") { onDone(repo.addGuest(s.flat.id, groupId, Validate.clean(name), s.uid)) }
     }
 
     /** Removes a guest, only once they're settled up (so nobody's balance silently changes meaning). */
@@ -747,7 +748,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             val id = repo.addSettlement(ref, Settlement("", from, to, amount, method, SettlementStatus.CONFIRMED, note, ids, now, s.uid))
             if (ref.isShared) {
-                repo.log(s.flat.id, s.uid, "recorded ${member(from)?.name ?: "someone"} paying ${member(to)?.name ?: "someone"} ${Money.format(amount)}")
+                repo.log(s.flat.id, s.uid, "recorded ${member(from)?.displayName ?: "someone"} paying ${member(to)?.displayName ?: "someone"} ${Money.format(amount)}")
                 pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/$id")
             }
             onDone()
@@ -766,7 +767,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
             repo.updateSettlement(ref, updated)
             if (ref.isShared) {
-                repo.log(s.flat.id, s.uid, "edited the payment from ${member(from)?.name ?: "someone"} to ${member(to)?.name ?: "someone"} (${Money.format(amount)})")
+                repo.log(s.flat.id, s.uid, "edited the payment from ${member(from)?.displayName ?: "someone"} to ${member(to)?.displayName ?: "someone"} (${Money.format(amount)})")
                 pushAbout(Push.Event.PAYMENT, "${ref.settlementsPath}/${old.id}")
             }
             onDone()
@@ -780,7 +781,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!ref.isShared) return@launchAction
             val logId = repo.log(
                 s.flat.id, s.uid,
-                "removed the payment from ${member(p.from)?.name ?: "someone"} to ${member(p.to)?.name ?: "someone"} (${Money.format(p.amount)})",
+                "removed the payment from ${member(p.from)?.displayName ?: "someone"} to ${member(p.to)?.displayName ?: "someone"} (${Money.format(p.amount)})",
                 listOf(p.from, p.to),
             )
             pushAbout(Push.Event.ACTIVITY, "flats/${s.flat.id}/activity/$logId")

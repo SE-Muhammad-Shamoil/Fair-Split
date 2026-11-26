@@ -5,6 +5,7 @@ import com.shamoil.fairsplit.data.Expense
 import com.shamoil.fairsplit.data.ExpenseGroup
 import com.shamoil.fairsplit.data.Flat
 import com.shamoil.fairsplit.data.Guest
+import com.shamoil.fairsplit.data.Member
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,5 +38,13 @@ class PeopleTest {
         assertEquals(mapOf("a" to 600L, "b" to -300L, "g_z" to -300L), net)
         val plan = Balances.simplify(net)
         assertEquals(600L, plan.filter { it.to == "a" }.sumOf { it.amount })
+    }
+
+    @Test fun virtualPeopleAlwaysSayTheyAreVirtual() {
+        val zara = Member(Guest.keyOf("x"), "Zara Khan", "", 0, "GUEST", 0, virtual = true)
+        val ali = Member("uid", "Ali", "a@b.c", 0, "MEMBER", 0)
+        assertEquals("Zara Khan (virtual)", zara.displayName)
+        assertEquals("ZK", zara.initials) // the avatar keeps clean initials; the dashed ring marks it
+        assertEquals("Ali", ali.displayName)
     }
 }

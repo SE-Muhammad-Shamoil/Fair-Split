@@ -223,7 +223,7 @@ class Repo(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) 
     suspend fun addGuest(flatId: String, groupId: String, name: String, uid: String): String {
         val id = col("ids").document().id.take(12)
         db.document("flats/$flatId/groups/$groupId").update("guests.$id", name).done()
-        log(flatId, uid, "added $name to a group")
+        log(flatId, uid, "added $name (virtual) to a group")
         return Guest.keyOf(id)
     }
 

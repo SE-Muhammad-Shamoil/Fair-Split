@@ -36,7 +36,12 @@ data class Member(
     val joinedAt: Long,
     /** Profile picture: a small sanitized WebP, base64. Empty = show initials. */
     val photo: String = "",
+    /** A virtual person: someone who isn't on FairSplit (a group guest or a private contact). */
+    val virtual: Boolean = false,
 ) {
+    /** The name as shown in sentences: virtual people always carry "(virtual)". */
+    val displayName: String get() = if (virtual) "$name (virtual)" else name
+
     val initials: String
         get() = name.split(" ").filter { it.isNotBlank() }.take(2)
             .joinToString("") { it.first().uppercase() }.ifEmpty { "?" }

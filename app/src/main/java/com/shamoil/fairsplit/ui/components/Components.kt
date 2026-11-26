@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.graphicsLayer
@@ -239,8 +240,24 @@ fun Avatar(member: Member?, size: Dp = 32.dp) {
         )
         return
     }
+    // A virtual person (not on FairSplit) gets a dashed ring and a lighter fill, so they're never
+    // mistaken for someone with the app.
+    val virtual = member?.virtual == true
     Box(
-        Modifier.size(size).clip(CircleShape).background(bg),
+        Modifier.size(size).clip(CircleShape)
+            .background(if (virtual) bg.copy(alpha = 0.45f) else bg)
+            .then(
+                if (!virtual) Modifier else Modifier.drawBehind {
+                    val w = size.toPx() * 0.06f
+                    drawCircle(
+                        color = fg, radius = this.size.minDimension / 2 - w / 2,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = w,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(w * 2.2f, w * 1.6f)),
+                        ),
+                    )
+                }
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -248,6 +265,12 @@ fun Avatar(member: Member?, size: Dp = 32.dp) {
             fontSize = (size.value * 0.38f).sp,
         )
     }
+}
+
+/** The small tag that marks a virtual person (someone not on FairSplit) next to their name. */
+@Composable
+fun VirtualTag(modifier: Modifier = Modifier) {
+    Pill("Virtual", MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant, modifier)
 }
 
 /** The smallest a label is shrunk to before it's cut short with "…". */
@@ -338,7 +361,10 @@ fun MemberRow(
         Avatar(member)
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
-            Text(member?.name ?: "Someone", style = MaterialTheme.typography.bodyLarge, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(member?.name ?: "Someone", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (member?.virtual == true) { Spacer(Modifier.width(Space.xs)); VirtualTag() }
+            }
             if (subtitle != null) Text(
                 subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (textColor == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else textColor,
@@ -361,7 +387,7 @@ fun MemberPicker(
             FilterChip(
                 selected = m.uid in selected,
                 onClick = { onToggle(m.uid) },
-                label = { Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(m.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Avatar(m, 22.dp) },
                 shape = CircleShape,
                 border = null,

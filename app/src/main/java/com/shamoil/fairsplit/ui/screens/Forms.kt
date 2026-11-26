@@ -154,8 +154,8 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
     var addingGuest by remember { mutableStateOf(false) }
     if (addingGuest && existing != null) {
         PersonNameDialog(
-            title = "Add a person",
-            body = "For someone who isn't on FairSplit. Everyone in ${existing.name} can split expenses with them.",
+            title = "Add virtual person",
+            body = "A virtual person is someone who isn't on FairSplit. Everyone in ${existing.name} can split expenses with them, and they're always marked as virtual.",
             onDismiss = { addingGuest = false },
         ) { n -> vm.addGuest(existing.id, n); addingGuest = false }
     }
@@ -192,13 +192,13 @@ fun GroupEditScreen(vm: AppViewModel, groupId: String?, nav: Nav, snackbar: Snac
             SwitchRow("Everyone in the home", "People who join later are added automatically", allMembers) { allMembers = it }
             if (!allMembers) MemberPicker(members, selected, { u -> selected = if (u in selected) selected - u else selected + u })
             if (existing != null) {
-                SectionLabel("Not on FairSplit")
+                SectionLabel("Virtual people")
                 Caption("People in this group who don't use the app. Everyone here can split expenses with them.")
                 existing.guests.entries.sortedBy { it.value.lowercase() }.forEach { (id, n) ->
                     val key = com.shamoil.fairsplit.data.Guest.keyOf(id)
-                    Row2({ Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { TextButton(onClick = { vm.removeGuest(existing.id, key) }) { FitText("Remove") } })
+                    Row2({ Text(n, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.width(Space.xs)); com.shamoil.fairsplit.ui.components.VirtualTag() }, { TextButton(onClick = { vm.removeGuest(existing.id, key) }) { FitText("Remove") } })
                 }
-                TextButton(onClick = { addingGuest = true }) { IconText(Icons.Filled.Add, "Add a person") }
+                TextButton(onClick = { addingGuest = true }) { IconText(Icons.Filled.Add, "Add virtual person") }
             }
             SectionLabel("Balances")
             SwitchRow("Simplify debts", "Show the fewest payments that settle everyone, instead of every person-to-person debt", simplify) { simplify = it }

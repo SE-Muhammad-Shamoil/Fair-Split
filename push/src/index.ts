@@ -10,7 +10,7 @@
 
 import { accessToken, Firestore, googleKeys, sendFcm, verifyIdToken, type ServiceAccount } from "./google.ts";
 import {
-  activityPushes, clean, dutyPushes, excusePushes, expensePushes, ledgerOf, MAX_BODY, parseRequest, paymentPushes, strList,
+  activityPushes, clean, guestName, dutyPushes, excusePushes, expensePushes, ledgerOf, MAX_BODY, parseRequest, paymentPushes, strList,
   type Ctx, type Push,
 } from "./logic.ts";
 
@@ -72,12 +72,15 @@ export default {
 
     // Names of everyone in the home, plus the ledger's own details.
     const memberDocs = await db.getAll(members.map((m) => `flats/${req.flatId}/members/${m}`));
-    const name = (u: string) => clean(memberDocs.get(`flats/${req.flatId}/members/${u}`)?.name, 40) || "Someone";
+    // Group guests are virtual people (not on FairSplit): their names always say so.
+    let guests: Record<string, unknown> = {};
+    const name = (u: string) => guestName(u, guests) ?? (clean(memberDocs.get(`flats/${req.flatId}/members/${u}`)?.name, 40) || "Someone");
     const ledger = ledgerOf(req.path);
     let ledgerTitle = (_: string) => clean(flat.name, 40) || "FairSplit";
     if (ledger?.kind === "groups") {
       const g = await db.get(ledger.base);
       if (!g) return json(404, { error: "missing" });
+      if (typeof g.guests === "object" && g.guests !== null) guests = g.guests as Record<string, unknown>;
       ledgerTitle = () => clean(g.name, 40) || "Group";
     } else if (ledger?.kind === "pairs") {
       const pairMembers = ledger.id.split("_");

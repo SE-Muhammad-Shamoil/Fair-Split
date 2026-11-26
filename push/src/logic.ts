@@ -191,3 +191,10 @@ export function dutyPushes(log: Doc, typeName: string, next: string[], path: str
 }
 
 export { strList };
+
+/** "Zara (virtual)" for a group guest key ("g_<id>"), or null for anyone else. */
+export function guestName(u: string, guests: Record<string, unknown>): string | null {
+  if (!u.startsWith("g_")) return null;
+  const n = clean(guests[u.slice(2)], 40);
+  return `${n || "Someone"} (virtual)`;
+}

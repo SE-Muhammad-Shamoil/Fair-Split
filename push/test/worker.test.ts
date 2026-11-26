@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decode, signJwt, verifyIdToken, type Jwk } from "../src/google.ts";
-import { activityPushes, clean, dutyPushes, excusePushes, expensePushes, money, parseRequest, paymentPushes, type Ctx } from "../src/logic.ts";
+import { activityPushes, clean, guestName, dutyPushes, excusePushes, expensePushes, money, parseRequest, paymentPushes, type Ctx } from "../src/logic.ts";
 
 const NOW = 1_800_000_000_000;
 const ctx = (caller: string, over: Partial<Ctx> = {}): Ctx => ({
@@ -138,4 +138,10 @@ test("ID token verification: accepts a valid token, rejects tampering, wrong pro
   const forged = Buffer.from(JSON.stringify({ ...claims, sub: "victim" })).toString("base64url");
   assert.equal(await verifyIdToken(`${h}.${forged}.${s}`, "proj", keys, NOW), null);
   assert.equal(await verifyIdToken("garbage", "proj", keys, NOW), null);
+});
+
+test("virtual people are always named as virtual", () => {
+  assert.equal(guestName("g_x1", { x1: "Zara" }), "Zara (virtual)");
+  assert.equal(guestName("g_zz", {}), "Someone (virtual)");
+  assert.equal(guestName("a1b2", { x1: "Zara" }), null);
 });
