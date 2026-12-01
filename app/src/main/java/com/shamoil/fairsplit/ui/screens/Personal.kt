@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.DateField
 import com.shamoil.fairsplit.ui.components.categoryColors
 import androidx.compose.ui.text.style.TextOverflow
 import com.shamoil.fairsplit.ui.components.FitText
@@ -621,7 +622,6 @@ fun AddPersonalScreen(vm: AppViewModel, editId: String?, nav: Nav, snackbar: Sna
     var note by rememberSaveable { mutableStateOf("") }
     val drafts = remember { mutableStateListOf<Draft>() }
     var error by remember { mutableStateOf<String?>(null) }
-    var showDate by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(editId == null) }
     var saving by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf<Category?>(null) }
@@ -695,23 +695,14 @@ fun AddPersonalScreen(vm: AppViewModel, editId: String?, nav: Nav, snackbar: Sna
                 accounts.forEach { a ->
                     FilterChip(selected = a == account, onClick = { account = a }, label = { Text(a) }, shape = CircleShape, border = null, colors = softChipColors())
                 }
-                FilterChip(selected = false, onClick = { showDate = true }, label = { Text(fmtDay(date)) },
-                    leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp)) }, shape = CircleShape, border = null, colors = softChipColors())
             }
+            DateField(date, { date = it })
             SoftField(note, { note = it.take(Limits.NOTE) }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
             AttachmentPicker(vm, drafts)
             VSpace(Space.lg)
         }
     }
 
-    if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = date)
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { FitText("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { FitText("Cancel") } },
-        ) { DatePicker(state) }
-    }
     newCategory?.let { c -> CategoryDialog(c, onSave = { vm.savePersonalCategory(it) { category = it.name; newCategory = null } }, onDelete = null, onDismiss = { newCategory = null }) }
 }
 

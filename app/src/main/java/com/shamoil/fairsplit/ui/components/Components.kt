@@ -1,5 +1,7 @@
 package com.shamoil.fairsplit.ui.components
 
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -833,4 +835,97 @@ private fun CalcKey(label: String, modifier: Modifier, operator: Boolean = false
             color = if (operator) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
         )
     }
+}
+
+/**
+ * When something happened: Today, Yesterday, or any earlier day from a calendar. A labelled row,
+ * on every form that records money, so the date is easy to see and change (also when editing).
+ * Picking a day keeps the time of day, so entries on the same day stay in order. Future days
+ * can't be picked.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun DateField(date: Long, onChange: (Long) -> Unit, modifier: Modifier = Modifier) {
+    var picking by remember { mutableStateOf(false) }
+    val today = DateMath.startOfDay(System.currentTimeMillis())
+    val day = DateMath.startOfDay(date)
+    val isToday = day == today
+    val isYesterday = day == DateMath.addDays(today, -1)
+    Column(modifier) {
+        Text("Date", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            FilterChip(
+                selected = isToday, onClick = { onChange(DateMath.onDay(System.currentTimeMillis(), date)) },
+                label = { Text("Today", maxLines = 1) }, shape = CircleShape, border = null, colors = softChipColors(),
+            )
+            FilterChip(
+                selected = isYesterday, onClick = { onChange(DateMath.onDay(DateMath.addDays(today, -1), date)) },
+                label = { Text("Yesterday", maxLines = 1) }, shape = CircleShape, border = null, colors = softChipColors(),
+            )
+            FilterChip(
+                selected = !isToday && !isYesterday, onClick = { picking = true },
+                label = { Text(if (!isToday && !isYesterday) DateMath.long(date) else "Pick a date", maxLines = 1) },
+                leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp)) },
+                shape = CircleShape, border = null, colors = softChipColors(),
+            )
+        }
+    }
+    if (picking) {
+        val state = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = DateMath.toUtcMidnight(date),
+            selectableDates = object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= DateMath.toUtcMidnight(System.currentTimeMillis())
+            },
+        )
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onChange(DateMath.onDay(DateMath.fromUtcMidnight(it), date)) }
+                    picking = false
+                }) { FitText("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { FitText("Cancel") } },
+        ) { androidx.compose.material3.DatePicker(state) }
+    }
+}
+
+/** Day arithmetic in the phone's time zone (the date picker itself works in UTC). */
+object DateMath {
+    private fun cal(t: Long) = java.util.Calendar.getInstance().apply { timeInMillis = t }
+
+    fun startOfDay(t: Long): Long = cal(t).apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    fun addDays(t: Long, days: Int): Long = cal(t).apply { add(java.util.Calendar.DAY_OF_MONTH, days) }.timeInMillis
+
+    /** The calendar day of [day], at the time of day of [timeFrom]. */
+    fun onDay(day: Long, timeFrom: Long): Long {
+        val d = cal(day); val t = cal(timeFrom)
+        d.set(java.util.Calendar.HOUR_OF_DAY, t.get(java.util.Calendar.HOUR_OF_DAY))
+        d.set(java.util.Calendar.MINUTE, t.get(java.util.Calendar.MINUTE))
+        d.set(java.util.Calendar.SECOND, t.get(java.util.Calendar.SECOND))
+        d.set(java.util.Calendar.MILLISECOND, 0)
+        return d.timeInMillis
+    }
+
+    /** The picker's value for the local calendar day of [t]. */
+    fun toUtcMidnight(t: Long): Long {
+        val c = cal(t)
+        return java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
+    /** The local start of the day the picker selected. */
+    fun fromUtcMidnight(utc: Long): Long {
+        val u = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = utc }
+        return java.util.Calendar.getInstance().apply {
+            clear(); set(u.get(java.util.Calendar.YEAR), u.get(java.util.Calendar.MONTH), u.get(java.util.Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
+    fun long(t: Long): String = java.text.SimpleDateFormat("EEE d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(t))
 }

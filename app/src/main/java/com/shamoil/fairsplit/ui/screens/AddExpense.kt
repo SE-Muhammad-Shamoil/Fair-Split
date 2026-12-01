@@ -1,5 +1,6 @@
 package com.shamoil.fairsplit.ui.screens
 
+import com.shamoil.fairsplit.ui.components.DateField
 import com.shamoil.fairsplit.ui.components.FitText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.AnimatedVisibility
@@ -143,7 +144,6 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
     val items = remember { mutableStateListOf(ItemRow()) }
     val drafts = remember { mutableStateListOf<Draft>() }
     var error by remember { mutableStateOf<String?>(null) }
-    var showDate by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(editId == null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -253,16 +253,11 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
 
+            DateField(date, { date = it })
+
             // Start scrolled to the chosen category so the selection is always in view.
             val chips = rememberLazyListState(initialFirstVisibleItemIndex = categoryNames.indexOf(category).coerceAtLeast(0))
             LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                item {
-                    FilterChip(
-                        selected = false, onClick = { showDate = true }, label = { Text(fmtDay(date)) },
-                        leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp)) },
-                        shape = CircleShape, border = null, colors = softChipColors(),
-                    )
-                }
                 items(categoryNames) { c ->
                     FilterChip(
                         selected = c == category, onClick = { category = c }, label = { Text(c) },
@@ -333,14 +328,6 @@ fun AddExpenseScreen(vm: AppViewModel, ref: LedgerRef, editId: String?, nav: Nav
         }
     }
 
-    if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = date)
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { date = it }; showDate = false }) { FitText("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { FitText("Cancel") } },
-        ) { DatePicker(state) }
-    }
 }
 
 @Composable
